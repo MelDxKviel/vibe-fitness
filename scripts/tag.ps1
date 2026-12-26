@@ -14,7 +14,11 @@ try {
     $version = $metadata.elements[0].versionName
     $tag = "v$version"
     if ($head -ne (git rev-parse HEAD) -or (git status --porcelain)) { throw 'Checkout changed while building.' }
-    gh release create $tag --repo $repo --draft --target $head --title "Vibe Fitness $version" --generate-notes `
+    $notes = @('--generate-notes')
+    if (Test-Path -LiteralPath "docs/releases/$version.md") {
+        $notes = @('--notes-file', "docs/releases/$version.md")
+    }
+    gh release create $tag --repo $repo --draft --target $head --title "Vibe Fitness $version" @notes `
         dist/Vibe-Fitness-Phone.apk dist/Vibe-Fitness-Watch.apk dist/SHA256SUMS.txt "dist/Vibe-Fitness-$version.zip"
     if ($LASTEXITCODE) { throw 'Could not stage release.' }
     git tag $tag $head
