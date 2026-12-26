@@ -1,5 +1,7 @@
 .gradle/
 .tools/
+.signing/
+*.p12
 .idea/
 .kotlin/
 local.properties

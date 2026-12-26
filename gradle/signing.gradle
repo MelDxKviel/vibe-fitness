@@ -1,0 +1,13 @@
+// Both APKs must use the same local key for Wear Data Layer.
+def secret = rootProject.file(".signing/password.txt")
+def identity = rootProject.file(".signing/vibe.p12")
+if (secret.exists() && identity.exists()) {
+    android.signingConfigs.create("localRelease") {
+        storeFile identity
+        storeType "PKCS12"
+        storePassword secret.text.trim()
+        keyAlias "vibe"
+        keyPassword secret.text.trim()
+    }
+    android.buildTypes.release.signingConfig = android.signingConfigs.localRelease
+}
