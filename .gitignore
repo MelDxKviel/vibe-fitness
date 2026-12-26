@@ -1,0 +1,14 @@
+.gradle/
+.tools/
+.idea/
+.kotlin/
+local.properties
+**/build/
+*.iml
+*.keystore
+*.jks
+*.log
+captures/
+.externalNativeBuild/
+dist/
+.env*
