@@ -1,6 +1,8 @@
 .gradle/
 .tools/
 .signing/
+*.apk
+*.vibe
 *.p12
 .idea/
 .kotlin/
