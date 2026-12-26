@@ -43,13 +43,18 @@ private val items = listOf("strength","energy","flex","star","water","meal","res
     "xp","medal","bag","shoe","lock","calendar","shield","trophy")
 private val LocalIcons = staticCompositionLocalOf<ImageBitmap> { error("icons") }
 private val LocalPortraits = staticCompositionLocalOf<ImageBitmap> { error("art") }
+private val LocalOutfits = staticCompositionLocalOf<ImageBitmap> { error("outfits") }
+private val LocalVistas = staticCompositionLocalOf<ImageBitmap> { error("vistas") }
 
 @Composable fun Art(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val resources = context.resources
     val sheet = remember { ImageBitmap.imageResource(resources, R.drawable.rewards) }
     val heroes = remember { ImageBitmap.imageResource(resources, R.drawable.athletes) }
-    CompositionLocalProvider(LocalIcons provides sheet, LocalPortraits provides heroes, content = content)
+    val outfits = remember { ImageBitmap.imageResource(resources, R.drawable.outfits) }
+    val vistas = remember { ImageBitmap.imageResource(resources, R.drawable.vistas) }
+    CompositionLocalProvider(LocalIcons provides sheet, LocalPortraits provides heroes,
+        LocalOutfits provides outfits, LocalVistas provides vistas, content = content)
 }
 
 @Composable fun Sprite(id: String, size: Dp = 36.dp) {
@@ -63,15 +68,33 @@ private val LocalPortraits = staticCompositionLocalOf<ImageBitmap> { error("art"
     }
 }
 
-@Composable fun HeroSprite(modifier: Modifier, female: Boolean = false, celebrate: Boolean = false) {
-    val source = LocalPortraits.current
-    val reveal by animateFloatAsState(if (celebrate) 1.035f else 1f,
-        tween(if (LocalMotion.current) 480 else 0),label = "Портрет")
-    Canvas(modifier.graphicsLayer { scaleX = reveal; scaleY = reveal; transformOrigin = TransformOrigin(.5f,1f) }) {
-        val w = source.width / 2
-        val h = source.height
+@Composable fun Vista(index: Int, modifier: Modifier) {
+    val art = LocalVistas.current
+    Canvas(modifier) {
+        val w = art.width / 2
+        val h = art.height / 2
+        val ratio = max(size.width/(w-4),size.height/(h-4))
+        val width = (size.width / ratio).roundToInt().coerceIn(1,w-4)
+        val height = (size.height / ratio).roundToInt().coerceIn(1,h-4)
+        val src = IntOffset(index % 2 * w + (w-width)/2, index/2 * h + (h-height)/2)
+        drawImage(art,srcOffset = src,srcSize = IntSize(width,height),
+            dstSize = IntSize(size.width.roundToInt(),size.height.roundToInt()),filterQuality = FilterQuality.Medium)
+    }
+}
+
+@Composable fun HeroSprite(modifier: Modifier, female: Boolean = false, celebrate: Boolean = false, outfit: Int = 0) {
+    val regular = if (outfit == 0) LocalPortraits.current else LocalOutfits.current
+    val resources = LocalContext.current.resources
+    val source = if (celebrate) remember { ImageBitmap.imageResource(resources, R.drawable.victory) } else regular
+    Canvas(modifier) {
+        val split = if (celebrate) (source.width*.51f).roundToInt() else source.width/2
+        val w = if (female) source.width - split else split
+        val rows = when { celebrate -> 3; outfit > 0 -> 2; else -> 1 }
+        val row = when { celebrate -> outfit; outfit == 2 -> 1; else -> 0 }
+        val stride = source.height / rows
+        val h = stride - if (rows > 1) 3 else 0
         val factor = min(size.width/w, size.height/h)
-        drawImage(source,srcOffset = IntOffset(if (female) w else 0,0),srcSize = IntSize(w,h),
+        drawImage(source,srcOffset = IntOffset(if (female) split else 0,row*stride),srcSize = IntSize(w,h),
             dstOffset = IntOffset(((size.width-w*factor)/2).roundToInt(),(size.height-h*factor).roundToInt()),
             dstSize = IntSize((w*factor).roundToInt(),(h*factor).roundToInt()),filterQuality = FilterQuality.Medium)
     }

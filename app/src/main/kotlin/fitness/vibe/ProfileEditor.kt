@@ -2,6 +2,7 @@ package fitness.vibe
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -41,10 +42,13 @@ fun ProfileEditor(s: State, store: Store, home: () -> Unit, data: () -> Unit) {
     BackHandler(enabled = page > 0) { page-- }
     Box(Modifier.fillMaxWidth().bringIntoViewRequester(top).clip(RoundedCornerShape(26.dp))) {
         if (first) {
-            Coast(Modifier.fillMaxWidth().height(145.dp))
+            Vista(0,Modifier.fillMaxWidth().height(145.dp))
+            Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(
+                listOf(Night.copy(.88f),Color.Transparent))))
             HeroSprite(Modifier.align(Alignment.BottomEnd).padding(end = 10.dp).size(109.dp, 139.dp),
                 female = p.male == false, celebrate = page == 3)
             Column(Modifier.align(Alignment.BottomStart).fillMaxWidth(.65f).padding(18.dp)) {
+                SunsetMark(36.dp)
                 Text("Vibe Fitness", fontWeight = FontWeight.Black, fontSize = 26.sp, color = Color.White)
                 Text("Шаг ${page + 1} из 4", color = Color.White)
             }

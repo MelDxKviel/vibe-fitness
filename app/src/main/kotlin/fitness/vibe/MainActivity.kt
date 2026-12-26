@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity() {
     val context = LocalContext.current
     var route by rememberSaveable { mutableStateOf("Главная") }
     val home = { route = "Главная" }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var now by remember(s.revision) { mutableLongStateOf(System.currentTimeMillis()) }
     var last by rememberSaveable { mutableStateOf(s.active?.id) }
     var reward by rememberSaveable { mutableStateOf<String?>(null) }
     val error by store.error.collectAsStateWithLifecycle()
@@ -95,7 +95,9 @@ class MainActivity : ComponentActivity() {
         if (active == null && last != null && s.history.any { it.id == last }) {
             reward = last
             home()
-            feedback(context, s.settings, true)
+            val result = s.history.first { it.id == last }
+            if (result.earnedXp > 0 && !result.stop.contains("Боль") && result.stop != "Плохое самочувствие")
+                feedback(context, s.settings, true)
         }
         last = active?.id
         if (active != null) reward = null
@@ -173,6 +175,7 @@ class MainActivity : ComponentActivity() {
                     route == "Данные" -> DataScreen(s,store,home)
                     route == "Интеграции" -> HealthScreen(s,store) { route = "Приватность" }
                     route == "Справка" -> Help()
+                    route == "Герой" || route == "Сезон" -> Studio(s,stats,store,now,route == "Сезон")
                     route == "Награды" -> Awards(s,stats)
                     route == "Восстановление" -> Body(s,now)
                     else -> Home(s,stats,store,now,start) { route = it }
@@ -180,49 +183,32 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (showNav) Dock(nav,route) { route = it }
+        UnlockNotice(s,stats,now,profile && active == null && summary == null && !privacy)
     }
 }
 
 @Composable fun Home(s: State, st: Stats, store: Store, now: Long, start: () -> Unit, go: (String) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("VIBE", fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, fontSize = 25.sp, letterSpacing = (-1).sp)
+        SunsetMark(36.dp)
+        Spacer(Modifier.width(6.dp))
+        Text("VIBE", fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, fontSize = 23.sp, letterSpacing = (-1).sp)
         Text(" FITNESS", color = accent, fontSize = 19.sp, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, modifier = Modifier.weight(1f))
         Box(Modifier.size(48.dp).glass(lift = 5.dp).clickable { go("Награды") }
             .semantics { contentDescription = "Награды" }, contentAlignment = Alignment.Center) { Sprite("trophy",31.dp) }
         Spacer(Modifier.width(10.dp))
         GlassButton(Icons.Default.Settings,"Настройки") { go("Настройки") }
     }
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))) {
-        Coast(Modifier.matchParentSize())
-        HeroSprite(Modifier.align(Alignment.BottomEnd).fillMaxWidth(.48f).height(216.dp),female = s.profile.male == false)
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Transparent,
-            .6f to Color.Transparent,1f to Color(0xD9121029))))
-        Column(Modifier.padding(20.dp).fillMaxWidth(.64f)) {
-            Row(Modifier.glass(tint = Color(0xA6231839),lift = 0.dp).padding(horizontal = 11.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Sprite("xp",20.dp)
-                Spacer(Modifier.width(6.dp))
-                Text("Уровень ${st.level}",color = Color.White,fontWeight = FontWeight.Bold,fontSize = 14.sp)
-            }
-            Spacer(Modifier.height(14.dp))
-            Text(s.profile.name, color = Color.White, fontWeight = FontWeight.Black, fontSize = 31.sp,
-                lineHeight = 34.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Tag(Progress.title(st.level),Mint)
-            Spacer(Modifier.height(65.dp))
-        }
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (st.level == 100) "${st.xp} XP" else "${st.within} / ${st.need} XP",
-                    color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                if (st.locked > 0) Text("   −${st.locked} XP", color = Coral)
-            }
-            Spacer(Modifier.height(8.dp))
-            Meter(st.within / st.need.toFloat(),Mint,Color.White.copy(.28f))
-        }
-    }
+    val trip = remember(s,now/60000) { journey(s,now) }
+    val brief = remember(s,now/60000) { coachBrief(s,now) }
+    CharacterBanner(s,st,trip,s.look) { go("Герой") }
     if (st.warning.isNotBlank()) Hint(st.warning)
     if (s.away) Primary("Завершить перерыв") { resumeGame(store) }
+    else if (trip.workedToday || trip.weekDays >= trip.weekGoal || !brief.canTrain ||
+        s.history.maxByOrNull { it.ended }?.stop == "Плохое самочувствие")
+        Primary("Посмотреть план") { go("Зал") }
     else Primary("Начать тренировку", click = start)
+    VibeToday(s,now,trip,store,go)
+    SeasonCard(trip) { go("Сезон") }
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp),verticalAlignment = Alignment.CenterVertically) {
         Text("Характеристики",fontWeight = FontWeight.ExtraBold,fontSize = 19.sp,modifier = Modifier.weight(1f))
         TextButton(onClick = { go("Измерения") }) { Text("+ Замер") }
@@ -239,15 +225,6 @@ class MainActivity : ComponentActivity() {
             Hint(if (count > 0) "Зон после нагрузки · $count" else "Посмотреть карту тела")
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,null)
-    }
-    if (st.quests.isNotEmpty()) Panel {
-        Heading("Задания")
-        st.quests.forEachIndexed { i, quest ->
-            Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Sprite(listOf("star","calendar","medal")[i],32.dp)
-                Text(quest,fontSize = 14.sp,lineHeight = 19.sp)
-            }
-        }
     }
 }
 @Composable fun Effects(st: Stats, store: Store) {

@@ -93,10 +93,83 @@ class FlowTest {
             ui.onAllNodesWithText("Тёмная").fetchSemanticsNodes().isNotEmpty() && state().settings.theme == 2
         }
         tap("  Назад")
-        find("Начать тренировку")
+        find("Посмотреть план")
         screen("06-dark")
         tap("Восстановление мышц")
         find("Спереди").assertIsDisplayed()
         screen("07-recovery")
+        tap("  Назад")
+        tap("В норме")
+        find("✓  В норме   ·   Изменить")
+        assertTrue(state().checks.last().daily)
+        exploreSeason(store, state())
+    }
+
+    private fun exploreSeason(store: Store, initial: State) {
+        val now = System.currentTimeMillis()
+        val day = 86400000L
+        val lifts = Coach.catalog.filter { !it.timed && it.step > 0 }.take(4)
+        var sample = initial.copy(history = emptyList(), profile = initial.profile.copy(created = now - 110*day))
+        repeat(36) { i ->
+            val t = now - (36-i)*3*day
+            val slots = List(6 + i/6 + i%3) { j -> Slot(lifts[j%lifts.size],8+i%4,10.0 + (i/5)*2.5) }
+            val workout = Session(t - 1800000, slots, ended = t, logs = slots.map { Log(it,t,rir = 3) })
+            val entry = workout.copy(earnedXp = Progress.award(sample,workout))
+            sample = sample.copy(history = sample.history + entry)
+        }
+        val checks = listOf(CheckIn(now - day*55,cardioSeconds = 600),
+            CheckIn(now - day*2,daily = true),
+            CheckIn(now - day, cardioSeconds = 535, mobility = mapOf(Muscle.BACK to 2,
+                Muscle.SHOULDERS to 1, Muscle.GLUTES to 1, Muscle.LEGS to 1)))
+        store.update { sample.copy(checks = checks + sample.checks) }
+        find("Над облаками")
+        tap("  Мой герой")
+        tap("Она")
+        ui.onNodeWithContentDescription("Неоновая крыша").performScrollTo().performClick()
+        tap("Сохранить стиль")
+        find("Стиль сохранён")
+        assertEquals(Look(true,-1,2),store.state.value?.look)
+        find("Мой герой").performScrollTo()
+        screen("08-style")
+        tap("Мой сезон")
+        find("Задания")
+        screen("09-season")
+        tap("Коллекция")
+        find("Путь по побережью")
+        screen("10-unlocks")
+        tap("  Назад")
+        find("Неоновая крыша")
+        ui.onNodeWithText("Навыки").performClick()
+        find("Дерево способностей")
+        tap("Подтвердить")
+        find("Снять отметку")
+        ui.onNodeWithContentDescription("Дальний маршрут · порог 75").performClick()
+        find("Дальний маршрут")
+        screen("11-tree")
+        ui.onNodeWithText("Дневник").performClick()
+        tap("Всё время")
+        find("36 / 36")
+        ui.onAllNodesWithText("←")[0].performClick()
+        find("35 / 36")
+        screen("12-history")
+        ui.onNodeWithText("Зал").performClick()
+        tap("Почему так?")
+        find("Ближайшая цель").performScrollTo()
+        screen("13-coach")
+
+        // A complete first plan crosses the first XP threshold.
+        val sessions = List(3) { Slot(lifts[it],8,10.0) }
+        val finalSet = Session(now - 1200000L, sessions,
+            logs = sessions.take(2).map { Log(it,now-120000L,rir = 3) })
+        store.update { initial.copy(history = emptyList(), active = finalSet) }
+        tap("2–3")
+        tap("Выполнено")
+        find("Новый уровень!").assertIsDisplayed()
+        assertEquals(1, store.state.value?.history?.single()?.levelAfter)
+        screen("14-level")
+        tap("На главную")
+        ui.onAllNodesWithText("Готово")[0].performScrollTo().performClick()
+        find("Прибой")
+        assertEquals(1, journey(requireNotNull(store.state.value),System.currentTimeMillis()).outfit(-1))
     }
 }

@@ -57,6 +57,7 @@ fun feedback(context: Context, settings: Settings, reward: Boolean) {
 @Composable fun Workout(s: State, a: Session, store: Store, now: Long) {
     val slot = a.current ?: return
     val e = slot.exercise
+    val brief = remember(s) { coachBrief(s,now) }
     val paused = a.pausedAt > 0
     val rest = ((a.restUntil - now + 999) / 1000).coerceAtLeast(0)
     val context = LocalContext.current
@@ -94,7 +95,14 @@ fun feedback(context: Context, settings: Settings, reward: Boolean) {
                     modifier = Modifier.size(198.dp),color = lagoon,trackColor = ink.copy(.12f),strokeWidth = 10.dp)
                 Text(rest.clock(),fontSize = 46.sp,fontWeight = FontWeight.Black)
             }
-            Panel { Hint("Далее  ·  ${a.position()}"); Heading(e.name); Hint(slot.note) }
+            Panel {
+                if (a.logs.lastOrNull()?.let { !it.goodForm || it.rir == 0 } == true) {
+                    Tag(brief.title); Text(brief.message)
+                }
+                Hint("Далее  ·  ${a.position()}")
+                Heading(e.name)
+                Hint(brief.comparisons[e.id] ?: slot.note)
+            }
             Primary("Закончить отдых",!wait) { send(Action(Kind.REST_END)) }
         }
         else -> {
@@ -103,7 +111,11 @@ fun feedback(context: Context, settings: Settings, reward: Boolean) {
                 Sprite(if (!work) "energy" else if (e.timed) "shoe" else "strength",48.dp)
                 Title(e.name)
             }
+            if (a.logs.lastOrNull()?.skip == "Боль") Text(brief.message,color = MaterialTheme.colorScheme.error)
             if (slot.note.isNotBlank()) Hint(slot.note)
+            if (work) brief.comparisons[e.id]?.takeIf { it.startsWith("В прошлый") }?.let {
+                Text(it, color = lagoon,fontWeight = FontWeight.SemiBold)
+            }
             Panel {
                 if (step > 0) Stepper(if (e.perHand) "$unit на руку" else unit,
                     if (kg == 0.0) "Мин." else (kg * factor).pretty(), { kg = (kg-step).coerceAtLeast(0.0) },
@@ -207,41 +219,47 @@ fun feedback(context: Context, settings: Settings, reward: Boolean) {
 
 @Composable fun Results(s: State, st: Stats, a: Session, now: Long, finish: () -> Unit) {
     val before = remember(s,a) { Progress.stats(s.copy(history = s.history.filterNot { it.id == a.id }),now) }
-    var played by remember { mutableStateOf(false) }
-    val animate = LocalMotion.current
-    LaunchedEffect(Unit) { played = true }
-    val xp by animateIntAsState(if (played) a.earnedXp else 0, tween(if (animate) 850 else 0),label = "Опыт")
+    val changes = remember(s,a) { wins(s,a,now) }
+    val trip = remember(s) { journey(s,now) }
+    val stop = a.stop == "Плохое самочувствие" || a.stop.contains("Боль")
     if (a.stop == "Плохое самочувствие") Panel {
         Heading("Остановитесь и обратитесь за помощью")
         Text("При боли или давлении в груди, выраженной одышке или предобмороке немедленно вызовите местную экстренную помощь. Не возобновляйте занятие.")
+    } else if (stop) Panel {
+        Heading("Движение исключено")
+        Hint("Ограничение сохранено. Проверьте его в профиле перед возвращением.")
     }
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).clickable(onClick = finish)) {
-        Coast(Modifier.matchParentSize())
-        Box(Modifier.align(Alignment.CenterEnd).padding(end = 14.dp)) { Sprite("trophy",100.dp) }
-        Column(Modifier.padding(20.dp)) {
-            Tag("Тренировка завершена",Mint)
-            Text("+$xp XP",fontSize = 44.sp,fontWeight = FontWeight.Black,color = Color.White)
-            Spacer(Modifier.height(22.dp))
-            Text("Уровень ${before.level} → ${st.level}",color = Color.White,fontWeight = FontWeight.Bold)
+    RewardStage(s,trip,st,before,a,changes,stop)
+    Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        listOf("Время" to a.duration(now).clock(),"Подходы" to a.work.size.toString(),
+            "Неделя" to "${trip.weekDays}/${trip.weekGoal}").forEach { (label,value) ->
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface)
+                .padding(vertical = 12.dp),horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(value,fontWeight = FontWeight.Black,fontSize = 21.sp)
+                Hint(label)
+            }
         }
     }
-    val badges = st.badges.filter { it.unlocked && before.badges.none { b -> b.title == it.title && b.unlocked } }
-    val perks = st.perks.filter { it.score >= it.required && before.perks.none { b -> b.id == it.id && b.score >= b.required } }
-    val past = s.history.filter { it.id != a.id }.flatMap { it.work }
-    val records = a.work.filter { log -> log.kg > 0 && log.goodForm &&
-        past.filter { it.exercise.id == log.exercise.id }.maxOfOrNull { it.kg }?.let { it < log.kg } == true }
-    Panel {
-        Heading("${a.work.size} рабочих подходов · ${a.duration(now).clock()}")
-        badges.forEach { Text("★  ${it.title}",color = accent) }
-        perks.forEach { Text("Открыт перк · ${it.title}",color = lagoon) }
-        records.distinctBy { it.exercise.id }.forEach { Text("Личный рекорд · ${it.exercise.name}") }
-        if (a.earnedXp == 0) Hint("Работа записана. Опыт зависит от выполненных подходов, техники и лимита тренировочных дней.")
-        Hint("Дайте нагруженным мышцам отдохнуть. Новый план учтёт восстановление.")
+    if (!stop && changes.isNotEmpty()) Panel {
+        changes.take(3).forEach { change -> WinRow(change) }
+    }
+    if (!stop && a.work.isNotEmpty()) Panel {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp),verticalAlignment = Alignment.CenterVertically) {
+            Sprite("heart",36.dp)
+            Column {
+                Tag("Тренер · восстановление")
+                val muscles = a.work.map { it.exercise.muscle }.distinct()
+                Text(muscles.joinToString { it.title },fontWeight = FontWeight.Bold)
+                Hint(Coach.recovery(s,muscles.first(),now).second)
+            }
+        }
+        if (a.earnedXp == 0) Hint("Подходы записаны. Бонусы ограничены планом и техникой.")
     }
     Primary("На главную",click = finish)
     var more by remember { mutableStateOf(false) }
     TextButton(onClick = { more = !more }) { Text(if (more) "Свернуть" else "Подробные результаты") }
     if (more) Panel {
+        changes.drop(if (stop) 0 else 3).forEach { WinRow(it) }
         a.work.groupBy { it.exercise.name }.forEach { (name, logs) -> Text("$name  ·  ${logs.size}") }
         Hint("Объём с отягощением · ${a.work.filterNot { it.exercise.timed }.sumOf { it.kg * it.reps * if (it.exercise.perHand) 2 else 1 }.pretty()} кг")
         a.work.map { it.exercise.move }.distinct().forEach {
