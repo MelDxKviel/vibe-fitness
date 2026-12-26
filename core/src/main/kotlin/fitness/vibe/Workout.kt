@@ -22,7 +22,7 @@ fun reduce(s: State, action: Action, side: Side, now: Long): State {
     val e = current.exercise
     fun finish(base: State, session: Session, reason: String): State {
         val ended = session.copy(ended = now, stop = reason, rev = a.rev + 1,
-            restUntil = 0, pausedAt = 0, pausedMs = session.pausedMs +
+            timerSeconds = 0, timerUntil = 0, restUntil = 0, pausedAt = 0, pausedMs = session.pausedMs +
                 if (session.pausedAt > 0) (now - session.pausedAt).coerceAtLeast(0) else 0)
         val result = ended.copy(earnedXp = Progress.award(base, ended), balanceVersion = Progress.VERSION)
         val snapshot = Progress.stats(base.copy(history = base.history + result,active = null),now)
@@ -49,12 +49,20 @@ fun reduce(s: State, action: Action, side: Side, now: Long): State {
             val pause = (now - a.pausedAt).coerceAtLeast(0)
             return save(s, if (a.pausedAt == 0L) a.copy(pausedAt = now)
                 else a.copy(pausedAt = 0, pausedMs = a.pausedMs + pause,
+                    timerUntil = if (a.timerUntil > a.pausedAt) a.timerUntil + pause else a.timerUntil,
                     restUntil = if (a.restUntil > a.pausedAt) a.restUntil + pause else 0))
         }
         Kind.REST_END -> return if (a.pausedAt == 0L) save(s, a.copy(restUntil = 0)) else s
         else -> Unit
     }
     if (action.kind != Kind.PAIN && (a.pausedAt > 0 || a.restUntil > now)) return s
+    if (action.kind == Kind.TIMER) {
+        val seconds = action.reps ?: return s
+        if (!e.timed || seconds !in 0..7200) return s
+        if (seconds == 0) return if (a.timerUntil == 0L) s else save(s, a.copy(timerUntil = 0))
+        if (a.timerUntil > 0L) return s
+        return save(s, a.copy(timerSeconds = seconds, timerUntil = now + seconds * 1000L, restUntil = 0))
+    }
     if (action.kind == Kind.SWAP) {
         val other = Coach.alternatives(s, now).find { it.id == action.value } ?: return s
         if (other.id in a.excluded || !Coach.allowed(s.profile, other)) return s
@@ -67,7 +75,7 @@ fun reduce(s: State, action: Action, side: Side, now: Long): State {
         }
         val profile = edit?.applyTo(s.profile) ?: s.profile
         val excluded = if (action.option in listOf("session", "block")) a.excluded + e.id else a.excluded
-        return save(s.copy(profile = profile), a.copy(plan = plan, excluded = excluded,
+        return save(s.copy(profile = profile), a.copy(plan = plan, excluded = excluded, timerSeconds = 0, timerUntil = 0,
             preferences = a.preferences + listOfNotNull(edit)))
     }
     val pain = action.kind == Kind.PAIN
@@ -77,13 +85,13 @@ fun reduce(s: State, action: Action, side: Side, now: Long): State {
         Kind.DONE -> null
         else -> return s
     }
-    val reps = action.reps ?: current.reps
+    val reps = action.reps ?: a.timerSeconds.takeIf { it > 0 } ?: current.reps
     val kg = if (e.step > 0) action.kg ?: current.kg else 0.0
     if (skip == null && (reps !in 1..(if (e.timed) 7200 else 200) || kg !in 0.0..999.0 ||
                 action.rir?.let { it !in 0..4 } == true || !Coach.allowed(s.profile, e) && current.phase == Phase.WORK)) return s
     val log = Log(current, now, if (skip == null) reps else 0, if (skip == null) kg else 0.0,
         action.rir, action.goodForm, skip, action.id)
-    val raw = a.copy(logs = a.logs + log, restUntil = 0)
+    val raw = a.copy(logs = a.logs + log, restUntil = 0, timerUntil = 0, timerSeconds = 0)
     if (pain || action.kind == Kind.SKIP_EXERCISE) {
         val blockedId = e.id.removePrefix("warm_").removePrefix("cool_")
         val edit = if (pain) PreferenceEdit(action.id, blockedId, banned = e.move) else null
@@ -108,6 +116,9 @@ fun reduce(s: State, action: Action, side: Side, now: Long): State {
 
 fun Session.duration(now: Long) =
     (((ended.takeIf { it > 0 } ?: pausedAt.takeIf { it > 0 } ?: now) - started - pausedMs) / 1000).coerceAtLeast(0)
+
+fun Session.timerLeft(now: Long): Long =
+    ((timerUntil - (pausedAt.takeIf { it > 0 } ?: now) + 999) / 1000).coerceIn(0, timerSeconds.toLong())
 
 fun Session.position(): String {
     val index = logs.size

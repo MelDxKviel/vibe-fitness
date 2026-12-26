@@ -71,7 +71,8 @@ enum class Side { PHONE, WATCH }
     val ended: Long = 0, val stop: String = "", val earnedXp: Int = 0, val balanceVersion: Int = 1,
     val check: CheckIn = CheckIn(), val excluded: Set<String> = emptySet(),
     val preferences: List<PreferenceEdit> = emptyList(),
-    val levelAfter: Int? = null, val unlocked: Set<String> = emptySet()
+    val levelAfter: Int? = null, val unlocked: Set<String> = emptySet(),
+    val timerSeconds: Int = 0, val timerUntil: Long = 0
 ) {
     val current get() = plan.getOrNull(logs.size)
     val work get() = logs.filter { it.work }
@@ -80,7 +81,8 @@ enum class Side { PHONE, WATCH }
 @Serializable data class Break(val start: Long, val end: Long = 0, val reason: String = "Отпуск")
 @Serializable data class Settings(
     val theme: Int = 0, val sound: Boolean = true, val vibration: Boolean = true, val motion: Boolean = true,
-    val pounds: Boolean = false, val reminders: Boolean = false, val hour: Int = 18
+    val pounds: Boolean = false, val reminders: Boolean = false, val hour: Int = 18,
+    val workoutNotifications: Boolean = false
 )
 @Serializable data class State(
     val profile: Profile = Profile(), val history: List<Session> = emptyList(),
@@ -100,7 +102,7 @@ enum class Side { PHONE, WATCH }
         return recent.copy(sleep = measured?.sleep, sore = measured?.sore.orEmpty())
     }
 }
-enum class Kind { START, DONE, SKIP, SKIP_EXERCISE, SWAP, REST_END, PAUSE, FINISH, PAIN, ALERT, EFFECT }
+enum class Kind { START, DONE, SKIP, SKIP_EXERCISE, SWAP, REST_END, PAUSE, FINISH, PAIN, ALERT, EFFECT, TIMER }
 @Serializable data class Action(
     val kind: Kind, val id: String = uid(), val kg: Double? = null, val reps: Int? = null,
     val rir: Int? = null, val goodForm: Boolean = true, val value: String = "", val option: String = ""

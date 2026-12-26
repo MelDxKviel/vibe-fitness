@@ -10,6 +10,45 @@ class WorkoutTest {
     private val p = Profile("Лена", created = t)
     private fun start() = reduce(State(p), Action(Kind.START), Side.PHONE, t)
     private fun State.act(kind: Kind, time: Long = t + 2000) = reduce(this, Action(kind), Side.PHONE, time)
+
+    @Test fun timedSlotFollowsOwnerAcrossPauseReopenAndReset() {
+        val s = start().copy(epoch = uid())
+        val action = Action(Kind.TIMER, reps = 95)
+        assertEquals(s, reduce(s, action, Side.WATCH, t))
+        val started = reduce(s, action, Side.PHONE, t)
+        val timer = requireNotNull(started.active)
+        assertEquals(t + 95000, timer.timerUntil)
+        assertEquals(95L, timer.timerLeft(t + 999))
+        assertEquals(started, reduce(started, action, Side.PHONE, t + 1000))
+        val paused = started.act(Kind.PAUSE, t + 2100)
+        val restored = validateBackup(Json.encodeToString(paused))
+        assertEquals(93L, restored.active!!.timerLeft(t + 150000))
+        val resumed = restored.act(Kind.PAUSE, t + 152100)
+        val watch = mergeReplica(s, resumed, Side.WATCH, -1)
+        assertEquals(1L, watch.active!!.timerLeft(t + 244999))
+        assertEquals(0L, watch.active!!.timerLeft(t + 245000))
+        assertEquals(0, watch.active!!.logs.size)
+        val reset = reduce(resumed, Action(Kind.TIMER, reps = 0), Side.PHONE, t + 245000)
+        assertEquals(0L, reset.active!!.timerUntil)
+        assertEquals(95, reset.active!!.timerSeconds)
+        val next = reset.act(Kind.DONE, t + 250000)
+        assertEquals(95, next.active!!.logs.single().reps)
+        assertEquals(0, next.active!!.timerSeconds)
+        assertEquals(next, reduce(next, action, Side.PHONE, t + 251000))
+        assertEquals(0L, started.act(Kind.SKIP).active!!.timerUntil)
+        assertEquals(0L, started.act(Kind.FINISH).history.single().timerUntil)
+        listOf(-1,7201).forEach { assertEquals(s, reduce(s, action.copy(reps = it), Side.PHONE, t)) }
+    }
+
+    @Test fun oldBackupDefaultsToIdleTimerAndNoAlerts() {
+        val previous = start().copy(epoch = uid())
+        val raw = Json.encodeToString(previous)
+        assertFalse(raw.contains("timerUntil"))
+        val loaded = validateBackup(raw)
+        assertEquals(previous, loaded)
+        assertFalse(loaded.settings.workoutNotifications)
+        assertEquals(0L, loaded.active!!.timerLeft(t))
+    }
     @Test fun completeAndRestore() {
         var s = start()
         val key = s.active!!.id

@@ -10,15 +10,25 @@ import java.io.ByteArrayOutputStream
 
 @Serializable
 internal data class Packet(
-    val sender: Side, val state: State, val command: Command?, val request: Boolean, val ack: String?
+    val sender: Side, val state: State, val command: Command?, val request: Boolean, val ack: String?,
+    // Older readers ignore unknown fields but reject a new enum in the original command field.
+    val timerCommand: Command? = null, val supportsTimer: Boolean = false
 )
 
 internal object WearLink {
     private const val PREFIX = "/vibe/v1/"
+    const val CLOCK = "${PREFIX}clock"
     private const val CHUNK = 80 * 1024
     private const val LIMIT = 256
     private class Buffer(val pieces: Array<ByteArray?>, val started: Long)
     private val buffers = linkedMapOf<String, Buffer>()
+
+    suspend fun sendClock(context: Context, peer: String, signal: ClockSignal) {
+        runCatching {
+            val payload = codec.encodeToString(signal).encodeToByteArray()
+            Wearable.getMessageClient(context).sendMessage(peer, CLOCK, payload).await()
+        }
+    }
 
     suspend fun send(context: Context, packet: Packet) {
         runCatching {
@@ -58,7 +68,16 @@ internal object WearLink {
 
 class VibeListener : WearableListenerService() {
     override fun onMessageReceived(event: MessageEvent) {
-        WearLink.receive(event)?.let { Store.get(this).receive(it) }
+        if (event.path == WearLink.CLOCK) {
+            val elapsed = SystemClock.elapsedRealtime()
+            val now = System.currentTimeMillis()
+            if (event.data.size > 1024) return
+            val signal = runCatching { codec.decodeFromString<ClockSignal>(event.data.decodeToString()) }
+                .getOrNull() ?: return
+            Store.get(this).receiveClock(event.sourceNodeId, signal, elapsed, now)
+        } else {
+            WearLink.receive(event)?.let { Store.get(this).receive(event.sourceNodeId, it) }
+        }
     }
     override fun onCapabilityChanged(info: CapabilityInfo) {
         if (info.nodes.any { it.isNearby }) Store.get(this).sync()

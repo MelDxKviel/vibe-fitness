@@ -185,12 +185,7 @@ class WatchActivity : ComponentActivity() {
             Label("Создай профиль на телефоне и включи Bluetooth", 13)
             Touch("Подключить", Mint) { store.sync() }
         }
-        pending -> ScrollBody {
-            Label("Ждём ответ телефона", 16, Mint, true)
-            Label("Проверь Bluetooth. Команда сохранена.")
-            Touch("Повторить") { store.sync() }
-        }
-        active != null -> Workout(s, active, store::dispatch)
+        active != null -> Workout(s, active, store, pending)
         result != null -> Reward(s, result) { reward = null }
         else -> Home(s, store)
     }
@@ -326,12 +321,12 @@ class WatchActivity : ComponentActivity() {
 
 private fun clock(seconds: Long) = String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60)
 
-@Composable private fun TechniqueScreen(e: Exercise, timer: String?, back: () -> Unit) {
+@Composable private fun TechniqueScreen(e: Exercise, timer: String, back: () -> Unit) {
     val code = e.guideKey()
     val guide = code?.let { techniqueGuides[it] }
     val height = LocalConfiguration.current.screenHeightDp.dp
     Column(Modifier.fillMaxSize().padding(top = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Label(timer ?: "Техника", 12, Mint, true)
+        Label(timer, 12, Mint, true)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)
             .padding(bottom = height * .42f), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -361,32 +356,44 @@ private fun clock(seconds: Long) = String.format(Locale.ROOT, "%02d:%02d", secon
     }
 }
 
-@Composable private fun Workout(s: State, a: Session, send: (Action) -> Unit) {
+@Composable private fun Workout(s: State, a: Session, store: Store, pending: Boolean) {
     val current = a.current ?: return
     val e = current.exercise
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val send = store::dispatch
+    val correction by store.clockOffset.collectAsStateWithLifecycle()
+    var now by remember(a.id, a.rev, correction) {
+        mutableLongStateOf(store.sessionNow(a, System.currentTimeMillis()))
+    }
     val pulse = rememberPulse()
     val view = LocalView.current
-    val resting = a.restUntil > now
+    val paused = a.pausedAt != 0L
+    val resting = a.restUntil > if (paused) a.pausedAt else now
+    val timing = e.timed && a.timerUntil > 0
+    val deadline = maxOf(a.restUntil, a.timerUntil)
+    val duration = clock(a.duration(now))
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(a.restUntil, a.pausedAt, lifecycle) {
+    LaunchedEffect(a.id, a.rev, correction, lifecycle, s.settings.vibration) {
+        if (paused) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 val previous = now
-                now = System.currentTimeMillis()
-                if (a.pausedAt == 0L && previous < a.restUntil && now >= a.restUntil && s.settings.vibration)
+                now = store.sessionNow(a, System.currentTimeMillis())
+                if (previous < deadline && now - deadline in 0..1500 && s.settings.vibration)
                     view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                delay(1000)
+                delay(a.nextTick(now))
             }
         }
     }
     var menu by rememberSaveable(current.id, a.rev) { mutableStateOf("") }
+    var guideOpen by rememberSaveable(current.id, e.id) { mutableStateOf(false) }
     var replacement by rememberSaveable(current.id, a.rev) { mutableStateOf("") }
     var kg by rememberSaveable(current.id, e.id) { mutableDoubleStateOf(current.kg) }
-    var reps by rememberSaveable(current.id, e.id) { mutableIntStateOf(current.reps) }
+    var draftReps by rememberSaveable(current.id, e.id, a.timerSeconds, timing) {
+        mutableIntStateOf(a.timerSeconds.takeIf { it > 0 } ?: current.reps)
+    }
+    val reps = if (timing) a.timerSeconds else draftReps
     var rir by rememberSaveable(current.id, e.id) { mutableIntStateOf(-1) }
     var good by rememberSaveable(current.id, e.id) { mutableStateOf(true) }
-    var end by rememberSaveable(current.id, e.id) { mutableLongStateOf(0) }
     val mass = if (e.step > 0) {
         val weight = if (s.settings.pounds) kg * 2.20462262 else kg
         val text = String.format(Locale.ROOT, "%.2f", weight).trimEnd('0').trimEnd('.')
@@ -395,15 +402,20 @@ private fun clock(seconds: Long) = String.format(Locale.ROOT, "%02d:%02d", secon
     val count = if (e.timed) "$reps с" else "$reps раз"
     val rirNames = listOf("На пределе · 0", "Тяжело · 1", "Нормально · 2–3", "Легко · 4+")
     val rirValues = listOf(0, 1, 2, 4)
-    BackHandler(menu.isNotEmpty()) { menu = "" }
-    if (menu == "technique") {
+    BackHandler(menu.isNotEmpty() || guideOpen) { menu = ""; guideOpen = false }
+    if (pending || guideOpen) {
         val timer = when {
-            a.pausedAt != 0L -> "Пауза"
+            paused -> "Пауза · $duration"
             resting -> "Отдых · " + clock((a.restUntil - now + 999) / 1000)
-            e.timed && end > a.duration(now) -> clock(end - a.duration(now))
-            else -> null
+            timing -> "Таймер · " + clock(a.timerLeft(now))
+            else -> "Всего · $duration"
         }
-        TechniqueScreen(e, timer) { menu = "" }
+        if (pending) ScrollBody {
+            Label(timer, 14, Mint, true)
+            Label("Ждём ответ телефона", 16, Color.White, true)
+            Label("Проверь Bluetooth. Команда сохранена.")
+            Touch("Повторить") { store.sync() }
+        } else TechniqueScreen(e, timer) { guideOpen = false }
         return
     }
     key(current.id, a.rev, resting, menu) {
@@ -455,7 +467,6 @@ private fun clock(seconds: Long) = String.format(Locale.ROOT, "%02d:%02d", secon
                     Touch("Назад") { menu = "" }
                 }
                 else -> {
-                    val paused = a.pausedAt != 0L
                     Label(if (paused) "Пауза" else if (resting) "Отдых" else a.position(), 11, Mint, true)
                     if (paused || resting) {
                         Label(clock(if (paused) a.duration(now) else (a.restUntil - now + 999) / 1000), 30, Color.White, true)
@@ -463,20 +474,30 @@ private fun clock(seconds: Long) = String.format(Locale.ROOT, "%02d:%02d", secon
                         Touch("Продолжить", Mint) { send(Action(if (paused) Kind.PAUSE else Kind.REST_END)) }
                     } else {
                         Label(e.name, 15, Color.White, true)
-                        Label(if (mass.isEmpty()) count else "$mass × $count", 16, Pink, true)
+                        val target = if (mass.isEmpty()) count else "$mass × $count"
+                        Label(if (timing) "${clock(a.timerLeft(now))} · $target" else target, 16, Pink, true)
                         if (current.phase == Phase.WORK && !Coach.allowed(s.profile, e))
                             Label("Есть ограничение. Выбери замену или пропусти.", 13, Pink)
-                        else Touch("Готово", Pink) {
-                            send(Action(Kind.DONE, kg = kg, reps = reps, rir = rir.takeIf { it >= 0 }, goodForm = good))
+                        else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (e.timed) Touch(if (timing) "Сброс" else "Таймер", Dusk, Modifier.weight(1f)) {
+                                send(Action(Kind.TIMER, reps = if (timing) 0 else reps))
+                            }
+                            Touch("Готово", Pink, Modifier.weight(1f)) {
+                                send(Action(Kind.DONE, kg = kg, reps = reps, rir = rir.takeIf { it >= 0 }, goodForm = good))
+                            }
                         }
                     }
-                    if (pulse.granted) Row(verticalAlignment = Alignment.CenterVertically) {
-                        SymbolArt(Emblem.HEART, 18)
-                        Label(pulse.value?.toString() ?: "—", 13, Pink, true)
+                    if (!paused || pulse.granted) Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        if (!paused) Label("Всего · $duration", 12, Muted)
+                        if (pulse.granted) {
+                            SymbolArt(Emblem.HEART, 18)
+                            Label(pulse.value?.toString() ?: "—", 13, Pink, true)
+                        }
                     }
                     val compact = LocalConfiguration.current.screenWidthDp < 182
                     val canSwap = !paused && !resting && current.phase == Phase.WORK
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.widthIn(max = 160.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (canSwap && !compact)
                             Touch("⇄", Dusk, Modifier.weight(1f)) { menu = "swap" }
                         if (!paused && !resting || a.logs.lastOrNull()?.work == true)
@@ -484,20 +505,16 @@ private fun clock(seconds: Long) = String.format(Locale.ROOT, "%02d:%02d", secon
                         Touch("Стоп", Pink, Modifier.weight(1f)) { menu = "alert" }
                     }
                     if (canSwap && compact) Touch("⇄ Заменить") { menu = "swap" }
-                    Touch("Техника") { menu = "technique" }
+                    Touch("Техника") { guideOpen = true }
                     if (!paused && !resting) {
-                        if (e.timed) {
-                            val seconds = (end - a.duration(now)).coerceAtLeast(0)
-                            Touch(if (seconds > 0) clock(seconds) else "Таймер") {
-                                end = if (seconds > 0) 0 else a.duration(now) + reps
-                            }
-                        }
                         if (e.step > 0) {
                             if (e.perHand) Label("На каждую руку", 12, Muted)
                             val step = s.profile.steps[e.gear]?.takeIf { it > 0 } ?: e.step
                             Stepper(mass) { kg = (kg + it * step).coerceIn(0.0, 999.0) }
                         }
-                        Stepper(count) { reps = (reps + it * if (e.timed) 5 else 1).coerceIn(1, if (e.timed) 7200 else 200) }
+                        if (!timing) Stepper(count) {
+                            draftReps = (reps + it * if (e.timed) 5 else 1).coerceIn(1, if (e.timed) 7200 else 200)
+                        }
                         if (current.phase == Phase.WORK) {
                             Touch(rirNames.getOrNull(rirValues.indexOf(rir)) ?: "Сложность") { menu = "rir" }
                             Touch(if (good) "Техника · ок" else "Техника нарушена", if (good) Dusk else Pink) { good = !good }
@@ -510,7 +527,6 @@ private fun clock(seconds: Long) = String.format(Locale.ROOT, "%02d:%02d", secon
                     if (!paused) Touch("Пауза") { send(Action(Kind.PAUSE)) }
                     Touch("Завершить") { menu = "stop" }
                     if (!pulse.granted && pulse.available) Touch("Разрешить пульс") { pulse.request() }
-                    Label(clock(a.duration(now)), 12, Muted)
                 }
             }
         }
@@ -518,7 +534,8 @@ private fun clock(seconds: Long) = String.format(Locale.ROOT, "%02d:%02d", secon
 }
 
 @Composable private fun Stepper(title: String, change: (Int) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    // At the bottom of a round viewport the outer buttons otherwise land outside its clip.
+    Row(Modifier.widthIn(max = 160.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Touch("−", Dusk, Modifier.width(48.dp)) { change(-1) }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Label(title, 13) }
         Touch("+", Dusk, Modifier.width(48.dp)) { change(1) }

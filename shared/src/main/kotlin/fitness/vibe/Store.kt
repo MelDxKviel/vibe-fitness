@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.room.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.android.asCoroutineDispatcher
@@ -74,6 +75,12 @@ class Store private constructor(private val context: Context) {
     val pending = waiting.asStateFlow()
     private val failure = MutableStateFlow<String?>(null)
     val error = failure.asStateFlow()
+    private val peerPrefs = context.getSharedPreferences("wear_sync", Context.MODE_PRIVATE)
+    private val syncedAt = MutableStateFlow<Long?>(null)
+    val lastSync = syncedAt.asStateFlow()
+    private val offset = MutableStateFlow(0L)
+    val clockOffset = offset.asStateFlow()
+    private var probe: ClockProbe? = null
     private var db = Snapshot()
     private var retry: Job? = null
 
@@ -84,6 +91,11 @@ class Store private constructor(private val context: Context) {
                 if (rows.isNotEmpty()) {
                     val bytes = ByteArrayOutputStream().apply { rows.forEach { write(it.bytes) } }
                     db = codec.decodeFromString(uncompress(bytes.toByteArray()))
+                }
+                syncedAt.value = peerPrefs.getLong("received", 0).takeIf { it > 0 }
+                val active = db.state.active
+                if (active != null && active.owner != side && active.id == peerPrefs.getString("session", null)) {
+                    offset.value = peerPrefs.getLong("offset", 0)
                 }
                 publish()
                 send(request = true)
@@ -116,13 +128,26 @@ class Store private constructor(private val context: Context) {
 
     private suspend fun commit(next: Snapshot) {
         if (next == db) return
+        val replaced = next.state.epoch != db.state.epoch
+        val revision = if (side == Side.PHONE && replaced)
+            maxOf(next.state.revision, db.state.revision) else db.state.revision
         val result = if (next.state == db.state) next else
-            next.copy(state = next.state.copy(revision = db.state.revision + 1))
+            next.copy(state = next.state.copy(revision = revision + 1))
         val data = compress(codec.encodeToString(result))
         val rows = (data.indices step 262144).mapIndexed { index, start ->
             FragmentRow(index, data.copyOfRange(start, minOf(start + 262144, data.size)))
         }
         dao.replace(rows)
+        if (replaced || result.state.active?.id != db.state.active?.id) {
+            probe = null
+            offset.value = 0
+            val editor = peerPrefs.edit().remove("session").remove("offset")
+            if (replaced) {
+                syncedAt.value = null
+                editor.remove("received")
+            }
+            editor.apply()
+        }
         db = result
         publish()
     }
@@ -161,25 +186,63 @@ class Store private constructor(private val context: Context) {
 
     fun sync() { commands.trySend { send(request = true) } }
 
+    fun sessionNow(session: Session, localNow: Long): Long =
+        session.ownerTime(side, localNow, loaded.value?.active?.id, clockOffset.value)
+
+    // Measure only when we receive a live owner's snapshot. Retry one lost probe.
+    private fun calibrate(peer: String, sessionId: String, retryOnce: Boolean = true) {
+        val next = ClockProbe(peer, ClockSignal(sessionId), SystemClock.elapsedRealtime())
+        probe = next
+        scope.launch {
+            WearLink.sendClock(context, peer, next.request)
+            if (retryOnce) {
+                delay(2500)
+                commands.trySend { if (probe === next) calibrate(peer, sessionId, false) }
+            }
+        }
+    }
+
+    internal fun receiveClock(peer: String, signal: ClockSignal, elapsed: Long, now: Long) {
+        if (signal.ownerTime == null) {
+            val active = loaded.value?.active ?: return
+            if (active.owner == side && active.id == signal.sessionId) scope.launch {
+                val processing = SystemClock.elapsedRealtime() - elapsed
+                WearLink.sendClock(context, peer, signal.copy(
+                    ownerTime = System.currentTimeMillis(), processingMs = processing))
+            }
+            return
+        }
+        commands.trySend {
+            val correction = probe?.offset(peer, signal, elapsed, now) ?: return@trySend
+            probe = null
+            offset.value = correction
+            peerPrefs.edit().putString("session", signal.sessionId).putLong("offset", correction).apply()
+        }
+    }
+
     private fun send(request: Boolean = false, ack: String? = null) {
-        val packet = Packet(side, db.state, db.pending, request, ack)
+        val timer = db.pending?.takeIf { it.action.kind == Kind.TIMER }
+        val packet = Packet(side, db.state, if (timer == null) db.pending else null,
+            request || timer != null, ack, timer, supportsTimer = true)
         scope.launch { WearLink.send(context, packet) }
     }
 
-    internal fun receive(packet: Packet) {
+    internal fun receive(peer: String, packet: Packet) {
         if (packet.sender == side) return
         commands.trySend {
             val original = db.state
             if (packet.state.version == original.version) {
                 val remote = packet.state
+                val current = side != Side.WATCH || remote.revision >= db.knownPhoneRev
                 val merged = mergeReplica(original, remote, side, db.knownPhoneRev)
-                val command = packet.command
-                val accepted = command != null && original.epoch == remote.epoch &&
+                val command = packet.command ?: packet.timerCommand?.takeIf { it.action.kind == Kind.TIMER }
+                val accepted = current && command != null && original.epoch == remote.epoch &&
                     command.appliesTo(merged, side) && db.lastAction != command.action.id
                 val result = if (accepted)
                     reduce(merged, command!!.action, side, System.currentTimeMillis()) else merged
                 val pending = db.pending?.takeIf {
-                    packet.ack != it.action.id && original.epoch == result.epoch &&
+                    (packet.supportsTimer || it.action.kind != Kind.TIMER) &&
+                        packet.ack != it.action.id && original.epoch == result.epoch &&
                         it.appliesTo(result, packet.sender)
                 }
                 commit(Snapshot(
@@ -188,7 +251,16 @@ class Store private constructor(private val context: Context) {
                     pending,
                     if (accepted) command!!.action.id else db.lastAction
                 ))
+                val active = result.active
+                if (current && remote.epoch == result.epoch) {
+                    val now = System.currentTimeMillis()
+                    syncedAt.value = now
+                    peerPrefs.edit().putLong("received", now).apply()
+                    if (active != null && active.owner == packet.sender && active.id == remote.active?.id &&
+                        packet.supportsTimer) calibrate(peer, active.id)
+                }
                 if (packet.request || command != null ||
+                    (active?.owner == side && remote.active == null && current && remote.epoch == result.epoch) ||
                     (side == Side.PHONE && (original != result || original.epoch != remote.epoch))) {
                     send(ack = command?.action?.id)
                 }
