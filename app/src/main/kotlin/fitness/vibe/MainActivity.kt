@@ -63,7 +63,11 @@ class MainActivity : ComponentActivity() {
                 val bars = if (dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0,0)
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }
-            LifecycleResumeEffect(Unit) { store.sync(); onPauseOrDispose {} }
+            LifecycleResumeEffect(Unit) {
+                store.sync()
+                (application as PhoneApp).refreshAlerts()
+                onPauseOrDispose {}
+            }
             VibeTheme(settings) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     val s = state
@@ -89,6 +93,7 @@ class MainActivity : ComponentActivity() {
     val profile = s.profile.name.isNotBlank()
     val setup = !profile && route !in listOf("Данные", "Приватность")
     val active = s.active
+    val sessionNow = active?.let { store.sessionNow(it, now) } ?: now
     val summary = s.history.find { it.id == reward }
     val privacy = route == "Приватность"
     LaunchedEffect(active?.id, s.epoch) {
@@ -112,7 +117,7 @@ class MainActivity : ComponentActivity() {
     LaunchedEffect(active?.rev, s.revision) {
         while (true) {
             now = System.currentTimeMillis()
-            delay(if (active != null) 500 else 30000)
+            delay(active?.nextTick(store.sessionNow(active, now)) ?: 30_000L)
         }
     }
     LaunchedEffect(s.revision) {
@@ -150,12 +155,12 @@ class MainActivity : ComponentActivity() {
         androidx.compose.ui.graphics.lerp(background,Mint,.07f)))).safeDrawingPadding().imePadding()) {
         val key = when {
             privacy -> route
-            active != null -> "session" + active.logs.size + (active.restUntil > now)
+            active != null -> "session" + active.id + active.logs.size + (active.restUntil > sessionNow)
             summary != null -> "result"
             setup -> "setup"
             else -> route
         }
-        GuideHost(s, now) {
+        GuideHost(s, sessionNow) {
             key(key) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
                     .padding(top = 12.dp, bottom = if (showNav) 118.dp else 28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -166,7 +171,7 @@ class MainActivity : ComponentActivity() {
                     when {
                         privacy -> Privacy()
                         setup || route == "Профиль" && active == null -> ProfileEditor(s,store,home) { route = "Данные" }
-                        active != null -> Workout(s, active, store, now)
+                        active != null -> Workout(s, active, store, sessionNow)
                         summary != null -> Results(s, stats, summary, now) { reward = null }
                         route == "Зал" -> Gym(s,store,now,start)
                         route == "Навыки" -> Skills(s,store,stats) { route = it }

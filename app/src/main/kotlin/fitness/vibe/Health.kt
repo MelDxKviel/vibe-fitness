@@ -44,6 +44,9 @@ import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import kotlin.reflect.KClass
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 
 private val types = listOf(SleepSessionRecord::class, StepsRecord::class, RestingHeartRateRecord::class,
     HeartRateRecord::class, ExerciseSessionRecord::class, DistanceRecord::class, TotalCaloriesBurnedRecord::class,
@@ -94,6 +97,8 @@ private suspend fun readHealth(client: HealthConnectClient): CheckIn? {
         Text("Имя, параметры, ограничения, тренировки и показатели здоровья хранятся в базе на устройстве. Сервер Vibe Fitness не используется. При сопряжении копия профиля и журнала передаётся приложению на часах через Wear OS Data Layer. Возможна защищённая ретрансляция через Google.")
         Text("Health Connect используется только по вашему запросу. Сон помогает подобрать нагрузку. Активность, состав тела и пульс дополняют дневник, VO₂max используется в оценке выносливости. Запись в Health Connect не ведётся.")
         Text("Разрешения отзываются через системные настройки. Загруженные измерения можно удалить в разделе «Данные». Экспорт JSON и CSV создаёт незашифрованные файлы в выбранном вами месте. Отчёт попадает в буфер обмена только при копировании.")
+        Text("Если подключить облачную копию, выбранный сервис получает зашифрованный файл журнала. Для восстановления нужен ваш пароль. При отключении копия останется в хранилище.")
+        Text("По кнопке проверки обновлений телефон обращается к GitHub за версией. Загрузка APK требует отдельного нажатия. Данные профиля и занятий на GitHub не отправляются.")
     }
 }
 
@@ -115,7 +120,24 @@ private suspend fun readHealth(client: HealthConnectClient): CheckIn? {
     Panel {
         Heading("Galaxy Watch")
         Hint("Установите APK часов и откройте приложение на обоих устройствах. После первого обмена можно заниматься автономно.")
-        OutlinedButton(onClick = { store.sync(); message = "Запрошен обмен с часами" }) { Text("Синхронизировать") }
+        val last by store.lastSync.collectAsStateWithLifecycle()
+        var checking by remember { mutableStateOf(false) }
+        var missed by remember { mutableStateOf(false) }
+        Hint(last?.let {
+            "Получены данные с часов · " + Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())
+                .format(DateTimeFormatter.ofPattern("dd.MM · HH:mm:ss"))
+        } ?: "В этом сеансе данные с часов ещё не поступали")
+        OutlinedButton(enabled = !checking, onClick = {
+            checking = true
+            scope.launch {
+                val previous = last
+                store.sync()
+                missed = withTimeoutOrNull(12_000) { store.lastSync.filterNotNull().first { it != previous } } == null
+                checking = false
+            }
+        }) { Text(if (checking) "Ждём ответ часов…" else "Синхронизировать") }
+        LaunchedEffect(last) { missed = false }
+        if (missed && !checking) Hint("Нет ответа. Откройте приложение на часах и проверьте связь. Журнал сохранён на телефоне.")
     }
     Panel {
         Heading("Health Connect")

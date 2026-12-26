@@ -9,6 +9,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
@@ -60,6 +61,15 @@ class FlowTest {
         tap("Начать тренировку")
 
         find("Разминка").assertIsDisplayed()
+        tap("Запустить отсчёт")
+        find("Сбросить отсчёт")
+        screen("19-timer")
+        assertTrue(requireNotNull(state().active).timerUntil > 0)
+        tap("Пауза")
+        tap("Продолжить")
+        tap("Сбросить отсчёт")
+        find("Запустить отсчёт")
+        assertEquals(0L, state().active?.timerUntil)
         tap("Техника")
         find(techniqueGuides.getValue("warm").setup)
         ui.onNodeWithContentDescription("Закрыть технику").performClick()
@@ -118,6 +128,13 @@ class FlowTest {
         find("Скопировать отчёт для ChatGPT").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("Главная").performClick()
         ui.onNodeWithContentDescription("Настройки").performScrollTo().performClick()
+        find("Проверить обновления").performScrollTo().assertIsDisplayed()
+        screen("20-settings")
+        tap("Данные и резервная копия")
+        find("Подключить хранилище").assertIsDisplayed()
+        find("Восстановить из облака").assertIsDisplayed()
+        screen("21-backup")
+        tap("  Назад")
         tap("Тёмная")
         ui.waitUntil(10000) {
             ui.onAllNodesWithText("Тёмная").fetchSemanticsNodes().isNotEmpty() && state().settings.theme == 2
@@ -209,5 +226,43 @@ class FlowTest {
         ui.onAllNodesWithText("Готово")[0].performScrollTo().performClick()
         find("Прибой")
         assertEquals(1, journey(requireNotNull(store.state.value),System.currentTimeMillis()).outfit(-1))
+        store.update { initial.copy(epoch = uid(), revision = 900) }
+        ui.waitUntil(10_000) {
+            ui.waitForIdle()
+            (store.state.value?.revision ?: 0) >= 901L
+        }
+        assertEquals(901L, store.state.value?.revision)
+        assertEquals(initial.history, store.state.value?.history)
+        verifyNotifications(store)
+    }
+
+    private fun verifyNotifications(store: Store) {
+        val app = ui.activity.application as PhoneApp
+        val notifications = app.getSystemService(android.app.NotificationManager::class.java)
+        val permission = android.Manifest.permission.POST_NOTIFICATIONS
+        shadowOf(app).denyPermissions(permission)
+        store.update { it.copy(settings = it.settings.copy(workoutNotifications = true)) }
+        ui.waitUntil(10_000) {
+            ui.waitForIdle()
+            store.state.value!!.settings.workoutNotifications
+        }
+        store.dispatch(Action(Kind.START))
+        tap("Запустить отсчёт")
+        find("Сбросить отсчёт")
+        assertTrue(notifications.activeNotifications.isEmpty())
+        shadowOf(app).grantPermissions(permission)
+        ui.runOnIdle { app.refreshAlerts() }
+        val live = notifications.activeNotifications.single().notification
+        assertTrue(live.extras.getBoolean(android.app.Notification.EXTRA_SHOW_CHRONOMETER))
+        assertTrue(live.extras.getBoolean(android.app.Notification.EXTRA_CHRONOMETER_COUNT_DOWN))
+        tap("Пауза")
+        find("Продолжить")
+        assertFalse(notifications.activeNotifications.single().notification.extras
+            .getBoolean(android.app.Notification.EXTRA_SHOW_CHRONOMETER))
+        store.dispatch(Action(Kind.FINISH))
+        ui.waitUntil(10_000) {
+            ui.waitForIdle()
+            store.state.value?.active == null && notifications.activeNotifications.isEmpty()
+        }
     }
 }

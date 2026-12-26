@@ -45,6 +45,7 @@ private val LocalGuide = staticCompositionLocalOf<(Exercise) -> Unit> { error("G
         when {
             it.pausedAt != 0L -> "Пауза"
             it.restUntil > now -> "Отдых  " + ((it.restUntil - now + 999)/1000).clock()
+            it.timerUntil > 0 -> "Таймер  " + it.timerLeft(now).clock()
             else -> it.duration(now).clock()
         }
     }

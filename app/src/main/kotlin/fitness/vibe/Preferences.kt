@@ -39,6 +39,8 @@ import kotlin.math.*
 import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Build
 import android.net.Uri
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.ByteArrayOutputStream
@@ -54,9 +56,27 @@ fun resumeGame(store: Store) {
     val context = LocalContext.current
     val p = s.settings
     fun set(next: Settings) = store.update { it.copy(settings = next) }
-    val grant = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        set(p.copy(reminders = allowed))
+    var requestTimer by rememberSaveable { mutableStateOf(false) }
+    var allowed by remember { mutableStateOf(context.notificationsAllowed()) }
+    var exact by remember { mutableStateOf(context.exactTimersAllowed()) }
+    LifecycleResumeEffect(Unit) {
+        allowed = context.notificationsAllowed()
+        exact = context.exactTimersAllowed()
+        onPauseOrDispose {}
+    }
+    fun changeAlert(timer: Boolean, on: Boolean) = store.update {
+        it.copy(settings = if (timer) it.settings.copy(workoutNotifications = on) else it.settings.copy(reminders = on))
+    }
+    val grant = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        allowed = granted
+        if (granted) changeAlert(requestTimer, true)
         if (!allowed) Toast.makeText(context,"Уведомления отключены в системе",Toast.LENGTH_LONG).show()
+    }
+    fun enable(timer: Boolean, on: Boolean) {
+        if (on && !allowed && Build.VERSION.SDK_INT >= 33) {
+            requestTimer = timer
+            grant.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        } else changeAlert(timer, on)
     }
     Title("Настройки")
     Panel {
@@ -83,15 +103,28 @@ fun resumeGame(store: Store) {
         ChipRow(listOf("Килограммы","Фунты"),if (p.pounds) 1 else 0) { set(p.copy(pounds = it == 1)) }
     }
     Panel {
-        Toggle("Ежедневные напоминания",p.reminders) {
-            if (it && Build.VERSION.SDK_INT >= 33) grant.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-            else set(p.copy(reminders = it))
+        Heading("Уведомления")
+        Toggle("Таймер тренировки", p.workoutNotifications) { enable(true, it) }
+        Hint("На экране блокировки видно время. По окончании отдыха и упражнения придёт сигнал.")
+        if (!allowed) TextButton(onClick = {
+            runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)) }
+        }) { Text("Разрешить уведомления в системе") }
+        if (p.workoutNotifications && !exact && Build.VERSION.SDK_INT >= 31) {
+            Hint("В фоне сигнал может задержаться. Для точного таймера разрешите будильники.")
+            TextButton(onClick = {
+                runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                    ("package:" + context.packageName).toUri())) }
+                    .onFailure { Toast.makeText(context, "Откройте настройки будильников Android", Toast.LENGTH_LONG).show() }
+            }) { Text("Настроить точный сигнал") }
         }
+        Toggle("Ежедневные напоминания",p.reminders) { enable(false, it) }
         if (p.reminders) {
             Text("Около ${p.hour}:00 по местному времени")
             Slider(p.hour.toFloat(),{ set(p.copy(hour = it.roundToInt())) },valueRange = 0f..23f,steps = 22)
         }
     }
+    UpdatePanel()
     TextButton(onClick = { go("Приватность") }) { Text("Приватность") }
 }
 private val backup = Json { encodeDefaults = true }
@@ -136,6 +169,7 @@ private val backup = Json { encodeDefaults = true }
         }
     }
     Title("Данные")
+    CloudPanel(s) { imported = it; confirm = "Восстановить копию" }
     Panel {
         Heading("Резервная копия")
         Hint("JSON содержит личные сведения и историю. Храните файл в защищённом месте. Для восстановления выберите собственную копию размером до 32 МБ.")
@@ -147,7 +181,7 @@ private val backup = Json { encodeDefaults = true }
     }
     if (s.profile.name.isNotBlank()) Panel {
         Heading("Сброс и удаление")
-        Hint("Изменения попадут на часы при следующей синхронизации. Ваши внешние файлы и записи Health Connect сохранятся.")
+        Hint("Сначала синхронизируйте часы, чтобы не потерять новые занятия. Сброс и удаление отключат облачную копию. Внешние файлы и записи Health Connect сохранятся.")
         listOf("Удалить измерения","Сбросить прогресс","Удалить все данные").forEach { label ->
             TextButton(onClick = { confirm = label }) { Text(label,color = MaterialTheme.colorScheme.error) }
         }
@@ -155,7 +189,7 @@ private val backup = Json { encodeDefaults = true }
     if (confirm.isNotBlank()) {
         val action = confirm
         val detail = when (action) {
-            "Восстановить копию" -> "Текущий журнал будет заменён. В копии тренировок · ${imported?.history?.size}."
+            "Восстановить копию" -> "Профиль ${imported?.profile?.name} · тренировок ${imported?.history?.size} · ${imported?.history?.sumOf { it.earnedXp }} XP за занятия. Текущий журнал будет заменён, облачная запись отключится."
             "Удалить измерения" -> "Удалятся замеры, включая импортированные показатели и данные самочувствия в истории."
             "Сбросить прогресс" -> "История, достижения и опыт удалятся. Профиль, запреты и каталог сохранятся."
             else -> "Профиль, настройки и все записи Vibe Fitness будут удалены без возможности отмены."

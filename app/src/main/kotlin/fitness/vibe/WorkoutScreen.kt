@@ -67,13 +67,14 @@ fun feedback(context: Context, settings: Settings, reward: Boolean) {
     val unit = if (s.settings.pounds) "фунты" else "кг"
     val factor = if (s.settings.pounds) 2.20462262 else 1.0
     var kg by rememberSaveable(slot.id,e.id) { mutableDoubleStateOf(slot.kg) }
-    var reps by rememberSaveable(slot.id,e.id) { mutableIntStateOf(slot.reps) }
+    val timing = e.timed && a.timerUntil > 0
+    var reps by rememberSaveable(slot.id, e.id, a.timerSeconds, timing) {
+        mutableIntStateOf(a.timerSeconds.takeIf { it > 0 } ?: slot.reps)
+    }
     var rir by rememberSaveable(slot.id,e.id) { mutableIntStateOf(-1) }
     var good by rememberSaveable(slot.id,e.id) { mutableStateOf(true) }
     val work = slot.phase == Phase.WORK
     val step = if (e.step > 0) s.profile.steps[e.gear] ?: e.step else 0.0
-    var deadline by rememberSaveable(slot.id,e.id) { mutableLongStateOf(0) }
-    val left = if (deadline > 0) ((deadline-a.duration(now)).coerceAtLeast(0)).toInt() else reps
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Tag(a.duration(now).clock())
         Spacer(Modifier.weight(1f))
@@ -128,11 +129,22 @@ fun feedback(context: Context, settings: Settings, reward: Boolean) {
                 if (step > 0) Stepper(if (e.perHand) "$unit на руку" else unit,
                     if (kg == 0.0) "Мин." else (kg * factor).pretty(), { kg = (kg-step).coerceAtLeast(0.0) },
                     { kg = (kg + step).coerceAtMost(999.0) }) { menu = "weight" }
-                Stepper(if (e.timed) "Время" else "Повторы",if (e.timed) left.toLong().clock() else "$reps",
-                    { deadline = 0; reps = (reps - if (e.timed) 5 else 1).coerceAtLeast(1) },
-                    { deadline = 0; reps = (reps + if (e.timed) 5 else 1).coerceAtMost(if (e.timed) 7200 else 200) }) { menu = "reps" }
-                if (e.timed) TextButton(onClick = { deadline = if (deadline > 0) 0 else a.duration(now) + reps }) {
-                    Text(if (deadline > 0) "Сбросить отсчёт" else "Запустить отсчёт")
+                if (timing) {
+                    val left = a.timerLeft(now)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(left.clock(), fontSize = 34.sp, color = lagoon, fontWeight = FontWeight.Black)
+                        Spacer(Modifier.width(14.dp))
+                        Hint(if (left == 0L) "Время вышло" else "из " + a.timerSeconds.toLong().clock())
+                    }
+                    Meter(1f - left.toFloat() / a.timerSeconds)
+                    TextButton(enabled = !wait, onClick = { send(Action(Kind.TIMER, reps = 0)) }) { Text("Сбросить отсчёт") }
+                } else {
+                    Stepper(if (e.timed) "Время" else "Повторы", if (e.timed) reps.toLong().clock() else "$reps",
+                        { reps = (reps - if (e.timed) 5 else 1).coerceAtLeast(1) },
+                        { reps = (reps + if (e.timed) 5 else 1).coerceAtMost(if (e.timed) 7200 else 200) }) { menu = "reps" }
+                    if (e.timed) TextButton(enabled = !wait, onClick = { send(Action(Kind.TIMER, reps = reps)) }) {
+                        Text("Запустить отсчёт")
+                    }
                 }
                 if (step > 0 && kg == 0.0) Hint("Лёгкий вес · нажмите «Мин.» для ввода")
                 if (work && !e.timed) {
@@ -144,7 +156,7 @@ fun feedback(context: Context, settings: Settings, reward: Boolean) {
             }
             Primary("Выполнено",!wait) {
                 feedback(context,s.settings,false)
-                send(Action(Kind.DONE,kg = kg,reps = reps,rir = rir.takeIf { it >= 0 },goodForm = good))
+                send(Action(Kind.DONE,kg = kg,reps = if (timing) a.timerSeconds else reps,rir = rir.takeIf { it >= 0 },goodForm = good))
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly) {
                 if (work) TextButton(onClick = { menu = "swap" }) { Text("⇄  Заменить") }
@@ -181,7 +193,7 @@ fun feedback(context: Context, settings: Settings, reward: Boolean) {
                 val input = text.toDoubleOrNull()
                 Primary("Применить",if (weight) input != null && input/factor in 0.0..999.0 else
                     (text.toIntOrNull() ?: 0) in 1..(if (e.timed) 7200 else 200)) {
-                    if (weight) kg = input!! / factor else { reps = text.toInt(); deadline = 0 }
+                    if (weight) kg = input!! / factor else reps = text.toInt()
                     close()
                 }
             }
