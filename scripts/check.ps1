@@ -27,8 +27,16 @@ try {
         Copy-Item -Path 'app/build/screens/*.png','wear/build/screens/*.png' -Destination $screens.FullName -Force
         Copy-Item -LiteralPath 'docs/preview.html' -Destination $out.FullName -Force
         $identity = $null
+        $version = $null
         foreach ($target in 'app','wear') {
-            $apk = "$target/build/outputs/apk/release/$target-release.apk"
+            $dir = "$target/build/outputs/apk/release"
+            $apk = "$dir/$target-release.apk"
+            $metadata = Get-Content -Raw -LiteralPath "$dir/output-metadata.json" | ConvertFrom-Json
+            $name = $metadata.elements[0].versionName
+            if ($name -notmatch '^\d+\.\d+\.\d+$' -or ($version -and $name -ne $version)) {
+                throw 'Expected both APKs to have the same release version'
+            }
+            $version = $name
             $certs = & "$env:ANDROID_HOME\build-tools\35.0.0\apksigner.bat" verify --print-certs $apk
             if ($LASTEXITCODE) { throw "Invalid signature on $apk" }
             $cert = $certs | Select-String 'certificate SHA-256 digest' | Select-Object -First 1 -ExpandProperty Line
@@ -40,6 +48,20 @@ try {
         Get-FileHash -Algorithm SHA256 -Path 'dist/Vibe-Fitness-*.apk' |
             ForEach-Object { $_.Hash + '  ' + (Split-Path -Leaf $_.Path) } |
             Set-Content -LiteralPath 'dist/SHA256SUMS.txt' -Encoding ascii
+
+        $preview = Get-Content -Raw -LiteralPath 'dist/preview.html' -Encoding UTF8
+        foreach ($link in [regex]::Matches($preview, '(?:src|href)="([^"]+)"')) {
+            if (!(Test-Path -LiteralPath (Join-Path $out.FullName $link.Groups[1].Value) -PathType Leaf)) {
+                throw "Missing file in preview: $($link.Value)"
+            }
+        }
+        # The portable guide includes first launch and upgrade instructions only.
+        $guide = (Get-Content -Raw -LiteralPath 'README.md' -Encoding UTF8) -split '(?m)(?=^## )'
+        ($guide[0..2] -join '').Replace('dist/', '').Trim() |
+            Set-Content -LiteralPath 'dist/README.md' -Encoding UTF8
+        Compress-Archive -LiteralPath 'dist/Vibe-Fitness-Phone.apk','dist/Vibe-Fitness-Watch.apk',
+            'dist/SHA256SUMS.txt','dist/preview.html','dist/screens','dist/README.md' `
+            -DestinationPath "dist/Vibe-Fitness-$version.zip" -CompressionLevel Fastest -Force
     }
 } finally {
     Pop-Location
