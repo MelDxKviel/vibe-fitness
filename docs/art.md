@@ -27,3 +27,16 @@ Create a single transparent sprite atlas for the Vibe Fitness mobile game. Use b
 
 Premium fitness app's original artwork. A single LANDSCAPE 16:9 image divided into 4 equal LANDSCAPE environments in a strict 2x2 grid with perfectly straight borders at 50 percent vertically and horizontally. Edge to edge NO white space, NO gutters. Each quadrant is a beautiful separate cinematic ultra-wide background illustration, no characters, text or UI, no logo. Same dreamlike tropical waterfront city in four districts at different times of day. Modern sophisticated travel-poster illustration, premium game loading screen production quality, highly detailed, painterly soft atmospheric light and crisp silhouettes, bright luminous air, dramatic perspective, no pixelation. An athlete will be placed over the right third by our designer, leave the bottom left quieter in all panels, beautiful sky and detail in the middle.
 TOP LEFT: spectacular peach sunset on a tropical ocean promenade, huge glowing orange sun just left of center, rich violet sky gradient, palm trees frame the outer edges, Art Deco beachfront hotels and athletic track in silhouette, sunset light reflected in bay. TOP RIGHT: glorious sunny turquoise tropical lagoon, cyan sea white sand and lush green palms and boardwalk with a white lifeguard tower and distant cliffs, white clouds. BOTTOM LEFT: city at night from a sleek rooftop gym terrace with neon magenta lights, angular reflections, violet skyscrapers across the bay and crescent moon, palm leaves at edges. BOTTOM RIGHT: glorious gold and pink sunrise above clouds, high on a mountain viewpoint overlooking palm-lined coastal city, picturesque jagged blue peaks in distance, bronze railing and light rays. Distinct compositions. All vivid and gorgeous. No typography in any quadrant.
+
+## Иллюстрации техники в 1.2
+
+62 исходные схемы собраны из векторных форм Java2D. [Генератор](../scripts/TechniquePlates.java) рисует каждую фазу по координатам суставов и опор. Изображения сохранены в shared/src/main/res/drawable-nodpi в PNG 600 × 600. Телефон, часы и автономная галерея используют один набор. Ссылки на инструкции и исследования приведены в каждом гиде. В тренировках с тренажёрами показана одна конструкция из возможных.
+
+Пересборка иллюстраций из корня проекта с JDK 17 в PowerShell
+
+```powershell
+java "-Djava.awt.headless=true" scripts/TechniquePlates.java
+.\gradlew.bat :core:exportGuides
+```
+
+Контактные листы для проверки сохраняются в build/guides. В core/build/guides.html попадают только встроенные упражнения и этапы занятия. Пользовательский журнал для сборки не используется.
