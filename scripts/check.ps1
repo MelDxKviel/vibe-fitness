@@ -19,13 +19,13 @@ try {
         }
         $variant = 'Release'
     }
-    & $gradle :core:test :app:testDebugUnitTest :wear:testDebugUnitTest :app:lintDebug :wear:lintDebug ":app:assemble$variant" ":wear:assemble$variant" --continue
+    & $gradle :core:test :core:exportGuides :app:testDebugUnitTest :wear:testDebugUnitTest :app:lintDebug :wear:lintDebug ":app:assemble$variant" ":wear:assemble$variant" --continue
     if ($LASTEXITCODE) { throw 'Android verification failed' }
     if ($Release) {
         $out = New-Item -ItemType Directory -Force -Path 'dist'
         $screens = New-Item -ItemType Directory -Force -Path 'dist/screens'
         Copy-Item -Path 'app/build/screens/*.png','wear/build/screens/*.png' -Destination $screens.FullName -Force
-        Copy-Item -LiteralPath 'docs/preview.html' -Destination $out.FullName -Force
+        Copy-Item -LiteralPath 'docs/preview.html','core/build/guides.html' -Destination $out.FullName -Force
         $identity = $null
         $version = $null
         foreach ($target in 'app','wear') {
@@ -57,10 +57,10 @@ try {
         }
         # The portable guide includes first launch and upgrade instructions only.
         $guide = (Get-Content -Raw -LiteralPath 'README.md' -Encoding UTF8) -split '(?m)(?=^## )'
-        ($guide[0..2] -join '').Replace('dist/', '').Trim() |
+        ($guide[0..3] -join '').Replace('dist/', '').Trim() |
             Set-Content -LiteralPath 'dist/README.md' -Encoding UTF8
         Compress-Archive -LiteralPath 'dist/Vibe-Fitness-Phone.apk','dist/Vibe-Fitness-Watch.apk',
-            'dist/SHA256SUMS.txt','dist/preview.html','dist/screens','dist/README.md' `
+            'dist/SHA256SUMS.txt','dist/preview.html','dist/guides.html','dist/screens','dist/README.md' `
             -DestinationPath "dist/Vibe-Fitness-$version.zip" -CompressionLevel Fastest -Force
     }
 } finally {

@@ -8,3 +8,13 @@ dependencies {
     api 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1'
     testImplementation 'junit:junit:4.13.2'
 }
+
+tasks.register('exportGuides', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'fitness.vibe.GuideCatalog'
+    args rootProject.projectDir.absolutePath
+    inputs.file(rootProject.file('docs/guides.html'))
+    inputs.files(rootProject.fileTree('shared/src/main/res/drawable-nodpi') { include 'guide_*.png' })
+    outputs.file(layout.buildDirectory.file('guides.html'))
+}

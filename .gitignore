@@ -13,4 +13,6 @@ local.properties
 captures/
 .externalNativeBuild/
 dist/
+output/playwright/
+.playwright-cli/
 .env*
