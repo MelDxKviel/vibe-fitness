@@ -57,4 +57,24 @@ class WorkoutTest {
         assertEquals(0, s.history.single().earnedXp)
         assertEquals(0, s.history.single().work.size)
     }
+    @Test fun painDuringRestBlocksPreviousNotNext() {
+        val s = start().act(Kind.DONE).act(Kind.DONE)
+        val previous = s.active!!.work.last().exercise
+        val stopped = reduce(s, Action(Kind.PAIN, value = "previous"), Side.PHONE, t + 3000)
+        assertNull(stopped.active)
+        assertTrue(previous.id in stopped.profile.blocked)
+        assertEquals(0, stopped.history.single().earnedXp)
+    }
+    @Test fun verifyBackupBeforeReplace() {
+        val a = start().act(Kind.DONE).act(Kind.DONE).act(Kind.FINISH).copy(epoch = uid())
+        val json = Json { encodeDefaults = true }
+        val restored = validateBackup(json.encodeToString(a))
+        assertEquals(a, restored)
+        assertNotNull(restored.history.single().levelAfter)
+        assertTrue(restored.history.single().unlocked.isNotEmpty())
+        listOf(a.copy(version = 99), a.copy(history = a.history+a.history),
+            a.copy(profile = p.copy(age = -1))).forEach { invalid ->
+            assertThrows(IllegalArgumentException::class.java) { validateBackup(json.encodeToString(invalid)) }
+        }
+    }
 }

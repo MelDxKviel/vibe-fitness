@@ -190,6 +190,13 @@ object Coach {
             }
             if (fresh || returning) return Slot(e, MIN_REPS, rest = rest, note = note)
             val step = increment(p, e)
+            val recent = history.mapNotNull { a ->
+                val best = a.work.filter { it.exercise.id == e.id && it.goodForm && it.kg > 0 }
+                    .maxWithOrNull(compareBy({ it.kg }, { it.reps })) ?: return@mapNotNull null
+                a.started to (best.kg to best.reps)
+            }.take(4)
+            val plateau = recent.size == 4 && recent.first().first - recent.last().first >= 3 * WEEK &&
+                recent.map { it.second }.distinct().size == 1 && p.goal != Goal.MAINTAIN
             val kg = aligned(sets.minOf { it.kg }, step)
             val reps = sets.minOf { it.reps }.coerceIn(MIN_REPS, MAX_REPS)
             val complete = last!!.plan.count { it.phase == Phase.WORK && it.exercise.id == e.id } == sets.size
@@ -197,6 +204,8 @@ object Coach {
             return when {
                 gentle || sets.any { it.strained || it.reps < MIN_REPS } ->
                     Slot(e, MIN_REPS, aligned(kg - step, step), rest, note = "Снизь нагрузку, сохраняя технику.")
+                plateau && !confident -> Slot(e, MIN_REPS, kg, rest,
+                    note = "Четыре занятия без изменений. Проверь технику и восстановление. Можно выбрать замену.")
                 light || !confident || p.goal == Goal.MAINTAIN -> Slot(e, reps, kg, rest, note = note)
                 reps < MAX_REPS -> Slot(e, minOf(MAX_REPS, reps + 2), kg, rest, note = note)
                 step > 0 && step <= kg * MAX_INCREASE ->

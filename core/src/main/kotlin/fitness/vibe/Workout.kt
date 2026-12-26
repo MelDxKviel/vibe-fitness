@@ -24,8 +24,11 @@ fun reduce(s: State, action: Action, side: Side, now: Long): State {
         val ended = session.copy(ended = now, stop = reason, rev = a.rev + 1,
             restUntil = 0, pausedAt = 0, pausedMs = session.pausedMs +
                 if (session.pausedAt > 0) (now - session.pausedAt).coerceAtLeast(0) else 0)
-        val result = ended.copy(earnedXp = Progress.award(base, ended))
-        return base.copy(history = base.history + result, active = null)
+        val result = ended.copy(earnedXp = Progress.award(base, ended), balanceVersion = Progress.VERSION)
+        val snapshot = Progress.stats(base.copy(history = base.history + result,active = null),now)
+        val recorded = result.copy(levelAfter = snapshot.level,
+            unlocked = snapshot.badges.filter { it.unlocked }.map { it.title }.toSet())
+        return base.copy(history = base.history + recorded, active = null)
     }
     fun save(base: State, session: Session, reason: String = ""): State {
         if (session.current == null) return finish(base, session, reason)
@@ -33,6 +36,13 @@ fun reduce(s: State, action: Action, side: Side, now: Long): State {
     }
 
     when (action.kind) {
+        Kind.PAIN -> if (action.value == "previous" && a.logs.lastOrNull()?.work == true) {
+            val log = a.logs.last()
+            val edit = PreferenceEdit(action.id, log.exercise.id, banned = log.exercise.move)
+            val next = a.copy(logs = a.logs.dropLast(1) + log.copy(goodForm = false),
+                preferences = a.preferences + edit)
+            return finish(s.copy(profile = edit.applyTo(s.profile)), next, "Боль после подхода")
+        }
         Kind.FINISH -> return finish(s, a, action.value.ifBlank { "Досрочно" })
         Kind.ALERT -> return finish(s, a, "Плохое самочувствие")
         Kind.PAUSE -> {

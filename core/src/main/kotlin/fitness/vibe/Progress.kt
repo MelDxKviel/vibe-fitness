@@ -264,6 +264,7 @@ object Progress {
         val week = days.count { it >= monday }
         val season = today.withMonth(1 + 3 * ((today.monthValue - 1) / 3)).withDayOfMonth(1)
         val weeks = days.filter { it >= season }.distinctBy { it.minusDays(it.dayOfWeek.value - 1L) }.size
+        val savedBadges = records.flatMap { it.unlocked }.toSet()
         val badges = listOf(
             Badge("Первые шаги", "Первое занятие", days.isNotEmpty()),
             Badge("Своя десятка", "10 тренировочных дней", days.size >= 10),
@@ -271,7 +272,7 @@ object Progress {
             Badge("Новая волна", "Вернуться после перерыва в 15 дней", rust.returned),
             Badge("Сотня", "100 тренировочных дней", days.size >= 100),
             Badge("Легенда", "Достичь 100 уровня", rust.xp + rust.locked >= threshold(100))
-        )
+        ).map { if (it.title in savedBadges) it.copy(unlocked = true) else it }
         val quests = if (s.away || (Coach.catalog + s.custom).none { Coach.allowed(p, it) })
             listOf("Пауза · уделите время восстановлению")
         else listOf(

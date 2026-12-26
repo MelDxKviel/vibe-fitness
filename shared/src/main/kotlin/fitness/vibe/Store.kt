@@ -2,8 +2,11 @@ package fitness.vibe
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
 import androidx.room.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.Serializable
@@ -63,6 +66,7 @@ class Store private constructor(private val context: Context) {
         Side.WATCH else Side.PHONE
     private val dao = Room.databaseBuilder(context, VibeDatabase::class.java, "vibe.db").build().snapshot()
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val ui = Handler(Looper.getMainLooper()).asCoroutineDispatcher("VibeUI").immediate
     private val commands = Channel<suspend () -> Unit>(Channel.UNLIMITED)
     private val loaded = MutableStateFlow<State?>(null)
     val state = loaded.asStateFlow()
@@ -84,21 +88,21 @@ class Store private constructor(private val context: Context) {
                 publish()
                 send(request = true)
             } catch (e: Exception) {
-                failure.value = "Не удалось открыть журнал. Данные не перезаписаны."
+                withContext(ui) { failure.value = "Не удалось открыть журнал. Данные не перезаписаны." }
                 return@launch
             }
             for (operation in commands) {
                 try {
                     operation()
-                    failure.value = null
+                    if (failure.value != null) withContext(ui) { failure.value = null }
                 } catch (_: Exception) {
-                    failure.value = "Не удалось сохранить изменение. Повторите ещё раз."
+                    withContext(ui) { failure.value = "Не удалось сохранить изменение. Повторите ещё раз." }
                 }
             }
         }
     }
 
-    private fun publish() {
+    private suspend fun publish() = withContext(ui) {
         loaded.value = db.state
         waiting.value = db.pending != null
         retry?.cancel()
