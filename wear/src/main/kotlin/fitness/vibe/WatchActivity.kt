@@ -204,15 +204,15 @@ private fun clock(seconds: Long) = String.format(Locale.ROOT, "%02d:%02d", secon
     }
     var menu by rememberSaveable(current.id, a.rev) { mutableStateOf("") }
     var replacement by rememberSaveable(current.id, a.rev) { mutableStateOf("") }
-    var kg by rememberSaveable(current.id) { mutableDoubleStateOf(current.kg) }
-    var reps by rememberSaveable(current.id) { mutableIntStateOf(current.reps) }
-    var rir by rememberSaveable(current.id) { mutableIntStateOf(-1) }
-    var good by rememberSaveable(current.id) { mutableStateOf(true) }
-    var end by rememberSaveable(current.id) { mutableLongStateOf(0) }
+    var kg by rememberSaveable(current.id, e.id) { mutableDoubleStateOf(current.kg) }
+    var reps by rememberSaveable(current.id, e.id) { mutableIntStateOf(current.reps) }
+    var rir by rememberSaveable(current.id, e.id) { mutableIntStateOf(-1) }
+    var good by rememberSaveable(current.id, e.id) { mutableStateOf(true) }
+    var end by rememberSaveable(current.id, e.id) { mutableLongStateOf(0) }
     val mass = if (e.step > 0) {
         val weight = if (s.settings.pounds) kg * 2.20462262 else kg
         val text = String.format(Locale.ROOT, "%.2f", weight).trimEnd('0').trimEnd('.')
-        "$text " + if (s.settings.pounds) "фнт" else "кг"
+        if (kg == 0.0) "Мин. вес" else "$text " + if (s.settings.pounds) "фнт" else "кг"
     } else ""
     val count = if (e.timed) "$reps с" else "$reps раз"
     val rirNames = listOf("На пределе · 0", "Тяжело · 1", "Нормально · 2–3", "Легко · 4+")
@@ -285,14 +285,14 @@ private fun clock(seconds: Long) = String.format(Locale.ROOT, "%02d:%02d", secon
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (!paused && !resting && current.phase == Phase.WORK)
                             Touch("⇄", Dusk, Modifier.weight(1f)) { menu = "swap" }
-                        Touch("Боль", Dusk, Modifier.weight(1f)) { menu = "pain" }
+                        if (!paused && !resting) Touch("Боль", Dusk, Modifier.weight(1f)) { menu = "pain" }
                         Touch("Стоп", Pink, Modifier.weight(1f)) { menu = "alert" }
                     }
                     if (!paused && !resting) {
                         if (e.timed) {
-                            val seconds = ((end - now + 999) / 1000).coerceAtLeast(0)
+                            val seconds = (end - a.duration(now)).coerceAtLeast(0)
                             Touch(if (seconds > 0) clock(seconds) else "Таймер") {
-                                end = if (seconds > 0) 0 else System.currentTimeMillis() + reps * 1000L
+                                end = if (seconds > 0) 0 else a.duration(now) + reps
                             }
                         }
                         if (e.step > 0) {

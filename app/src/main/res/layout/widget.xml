@@ -1,0 +1,16 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root" android:background="@drawable/widget_bg"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:paddingHorizontal="16dp" android:paddingVertical="8dp" android:gravity="center_vertical"
+    android:orientation="vertical">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="@string/widget_brand" android:textColor="#FF956B" android:textStyle="bold"
+        android:letterSpacing="0.11" android:textSize="12sp" />
+    <TextView android:id="@+id/widget_level" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:textColor="#FFFFFF" android:textStyle="bold"
+        android:textSize="20sp" android:maxLines="1" android:autoSizeTextType="uniform"
+        android:autoSizeMinTextSize="12sp" android:autoSizeMaxTextSize="20sp" />
+    <TextView android:id="@+id/widget_prompt" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:textColor="#5BE7C9" android:maxLines="2"
+        android:ellipsize="end" android:textSize="14sp" />
+</LinearLayout>
