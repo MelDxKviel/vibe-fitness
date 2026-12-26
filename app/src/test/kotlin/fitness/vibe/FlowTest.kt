@@ -29,11 +29,12 @@ class FlowTest {
     private fun tap(label: String) = find(label).performScrollTo().performClick()
 
     @OptIn(ExperimentalTestApi::class)
-    private fun screen(name: String) {
+    private fun screen(name: String, guide: Boolean = false) {
         ui.mainClock.advanceTimeBy(600)
         ui.waitForIdle()
         val bitmap = ui.runOnIdle {
-            val root = ui.activity.window.decorView
+            val root = if (guide) requireNotNull(org.robolectric.shadows.ShadowDialog.getLatestDialog().window).decorView
+                else ui.activity.window.decorView
             Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888).also { root.draw(Canvas(it)) }
         }
         val dir = File("build/screens").apply { mkdirs() }
@@ -59,6 +60,9 @@ class FlowTest {
         tap("Начать тренировку")
 
         find("Разминка").assertIsDisplayed()
+        tap("Техника")
+        find(techniqueGuides.getValue("warm").setup)
+        ui.onNodeWithContentDescription("Закрыть технику").performClick()
         val id = requireNotNull(state().active).id
         assertEquals(Phase.WARMUP, state().active?.current?.phase)
         tap("Выполнено")
@@ -66,10 +70,36 @@ class FlowTest {
         assertEquals(Phase.WORK, state().active?.current?.phase)
         screen("03-work")
         tap("2–3")
+        val originalSlot = requireNotNull(state().active?.current)
+        val technique = techniqueGuides.getValue(originalSlot.exercise.id)
+        ui.onAllNodesWithText("+")[0].performClick()
+        ui.onAllNodesWithText("+")[1].performClick()
+        tap("Техника")
+        find(technique.setup)
+        screen("15-guide",true)
+        ui.onNodeWithContentDescription("Увеличить · Движение").performClick()
+        find("Оба кадра")
+        screen("16-zoom",true)
+        ui.onNodeWithContentDescription("Сменить фазу").performClick()
+        find(technique.setup)
+        tap("Оба кадра")
+        tap("Источники")
+        find(technique.sources.first().label).performScrollTo().assertIsDisplayed()
+        ui.onNodeWithContentDescription("Закрыть технику").performClick()
+        assertEquals(originalSlot, state().active?.current)
+        find((originalSlot.reps + 1).toString()).assertIsDisplayed()
         tap("Выполнено")
         find("Закончить отдых")
         assertEquals(2, state().active?.work?.single()?.rir)
+        val logged = requireNotNull(state().active).work.single()
+        assertEquals(originalSlot.reps + 1, logged.reps)
+        assertTrue(logged.kg > 0)
         screen("04-rest")
+        val resting = requireNotNull(state().active)
+        tap("Техника")
+        find(techniqueGuides.getValue(resting.current!!.exercise.id).move)
+        ui.onNodeWithContentDescription("Закрыть технику").performClick()
+        assertEquals(resting, state().active)
 
         tap("Завершить")
         find("Подтвердить").performClick()
@@ -156,6 +186,14 @@ class FlowTest {
         tap("Почему так?")
         find("Ближайшая цель").performScrollTo()
         screen("13-coach")
+        tap("Каталог")
+        find("Добавить в план")
+        screen("17-library")
+        ui.onNode(hasSetTextAction()).performTextInput("присед с гант")
+        ui.onNodeWithContentDescription("Техника · Присед с гантелью").performScrollTo().performClick()
+        find(techniqueGuides.getValue("goblet").move)
+        screen("18-goblet",true)
+        ui.onNodeWithContentDescription("Закрыть технику").performClick()
 
         // A complete first plan crosses the first XP threshold.
         val sessions = List(3) { Slot(lifts[it],8,10.0) }

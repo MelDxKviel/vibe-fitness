@@ -3,6 +3,10 @@ package fitness.vibe
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -74,14 +78,19 @@ fun Gym(s: State, store: Store, now: Long, start: () -> Unit) {
                     Text("Взять за основу план тренера")
                 }
             }
-            s.template.forEachIndexed { i, id ->
+            s.template.forEachIndexed { i, id -> key(id) {
                 val e = all.find { it.id == id }
                 val name = e?.name ?: "Упражнение недоступно"
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (i > 0) HorizontalDivider(color = ink.copy(alpha = .10f))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (e != null) GuideThumbnail(e)
                     Column(Modifier.weight(1f)) {
-                        Text(name, fontWeight = FontWeight.SemiBold)
-                        if (e == null || e !in tasks) Hint("Вне плана на сегодня")
+                        Text("${i + 1}. $name", fontWeight = FontWeight.SemiBold)
+                        Hint(if (e == null || e !in tasks) "Вне плана на сегодня" else e.gear.title)
                     }
+                    if (e != null) GuideButton(e, compact = true)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     listOf(-1 to "↑", 1 to "↓", 0 to "×").forEach { (delta, icon) ->
                         val label = when (delta) { -1 -> "Выше"; 1 -> "Ниже"; else -> "Убрать" }
                         IconButton(enabled = i + delta in s.template.indices,
@@ -99,7 +108,7 @@ fun Gym(s: State, store: Store, now: Long, start: () -> Unit) {
                             }) { Text(icon, style = MaterialTheme.typography.titleLarge) }
                     }
                 }
-            }
+            } }
             Primary("Добавить из каталога", s.template.size < 8) { tab = 2 }
             TextButton(onClick = { tab = 0 }) { Text("Посмотреть занятие") }
             var clear by remember { mutableStateOf(false) }
@@ -114,20 +123,49 @@ fun Gym(s: State, store: Store, now: Long, start: () -> Unit) {
         2 -> {
             var move by rememberSaveable { mutableIntStateOf(0) }
             var creating by rememberSaveable { mutableStateOf(false) }
-            if (creating) CustomExercise(store) { creating = false }
-            else OutlinedButton(onClick = { creating = true }) { Text("+ Своё упражнение") }
-            ChipRow(listOf("Все") + Move.entries.map { it.title }, move) { move = it }
-            Hint("Открой упражнение для просмотра техники.")
-            for (e in all.filter { move == 0 || it.move.ordinal + 1 == move }.sortedByDescending { it in s.custom }) {
+            var query by rememberSaveable { mutableStateOf("") }
+            var filters by remember { mutableStateOf(false) }
+            val focus = LocalFocusManager.current
+            val types = listOf("Все движения") + Move.entries.map { it.title }
+            if (creating) CustomExercise(store) { creating = false; move = 0; query = "" }
+            else {
+                OutlinedTextField(query, { query = it.take(80) }, modifier = Modifier.fillMaxWidth(),
+                    singleLine = true, placeholder = { Text("Упражнение или мышца") },shape = RoundedCornerShape(22.dp),
+                    leadingIcon = { Icon(Icons.Default.Search,null) },
+                    trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = ""; focus.clearFocus() }) {
+                        Icon(Icons.Default.Close,"Очистить поиск")
+                    } })
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.weight(1f)) {
+                        OutlinedButton(onClick = { filters = true }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                            Text(types[move],Modifier.weight(1f,fill = false))
+                            Icon(Icons.Default.KeyboardArrowDown,null)
+                        }
+                        DropdownMenu(filters,{ filters = false },Modifier.heightIn(max = 360.dp)) {
+                            types.forEachIndexed { index, title ->
+                                DropdownMenuItem(text = { Text(title) }, onClick = { move = index; filters = false })
+                            }
+                        }
+                    }
+                    TextButton(onClick = { creating = true }) { Text("+ Своё упражнение") }
+                }
+            }
+            fun String.searchable() = trim().lowercase().replace('ё','е')
+            val results = all.filter { e ->
+                (move == 0 || e.move.ordinal + 1 == move) &&
+                    query.searchable() in "${e.name} ${e.muscle.title} ${e.gear.title}".searchable()
+            }.sortedByDescending { it in s.custom }
+            if (results.isEmpty()) TextButton(onClick = { move = 0; query = "" }) { Text("Ничего не найдено · Сбросить") }
+            for (e in results) {
                 val allowed = Coach.allowed(s.profile, e)
                 val included = e.id in s.template
                 val subtitle = (setOf(e.gear) + e.extra).joinToString(" + ") { it.title } +
                     when { included -> " · в плане"; !allowed -> " · недоступно"; else -> "" }
-                Panel {
-                    GymRow(e, e.name, subtitle, e.move.title) {
-                        if (!allowed) Hint("Проверь снаряды и исключения в профиле.")
-                        if (!included && s.template.size >= 8) Hint("В плане уже 8 упражнений.")
-                        OutlinedButton(enabled = included || (allowed && s.template.size < 8), onClick = {
+                key(e.id) { Panel {
+                    GymRow(e, e.name, subtitle, e.move.title, available = allowed) {
+                        OutlinedButton(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            enabled = included || (allowed && s.template.size < 8), onClick = {
                             store.update { state ->
                                 val ids = state.template
                                 state.copy(template = when {
@@ -136,9 +174,12 @@ fun Gym(s: State, store: Store, now: Long, start: () -> Unit) {
                                     else -> ids
                                 })
                             }
-                        }) { Text(if (included) "Убрать из плана" else "Добавить в план") }
+                        }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                            Text(if (included) "Убрать из плана" else "Добавить в план")
+                        }
                     }
-                }
+                    if (!included && allowed && s.template.size >= 8) Hint("В плане уже 8 упражнений.")
+                } }
             }
         }
     }
@@ -146,22 +187,36 @@ fun Gym(s: State, store: Store, now: Long, start: () -> Unit) {
 
 @Composable
 private fun GymRow(e: Exercise, title: String, subtitle: String, note: String, comparison: String? = null,
-                   action: @Composable () -> Unit = {}) {
+                   available: Boolean = true,
+                   action: (@Composable () -> Unit)? = null) {
     var open by remember(e.id) { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.SemiBold)
-            Hint(subtitle)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GuideThumbnail(e)
+        Row(Modifier.weight(1f).clickable(onClickLabel = if (open) "Свернуть" else "Подробнее") {
+            open = !open
+        }.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.SemiBold)
+                Hint(subtitle)
+            }
+            Text(if (open) "−" else "+", color = ink, style = MaterialTheme.typography.titleLarge)
         }
-        Text(if (open) "−" else "+", color = ink, style = MaterialTheme.typography.titleLarge)
+        if (action == null) GuideButton(e, compact = true)
     }
     if (open) {
         comparison?.let { Text(it, color = lagoon, fontWeight = FontWeight.SemiBold) }
-        Hint(note)
-        Technique(e)
+        Tag(e.muscle.title + if (e.perHand) " · вес на руку" else "")
+        if (note.isNotBlank()) Hint(note)
         Text(e.cue)
-        action()
+        if (!available) Hint("Проверь снаряды и исключения в профиле.")
+    }
+    if (action != null) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GuideButton(e)
+            Box(Modifier.weight(1f)) { action() }
+        }
     }
 }
 
@@ -212,10 +267,31 @@ private fun CustomExercise(store: Store, close: () -> Unit) {
     var gear by rememberSaveable { mutableIntStateOf(0) }
     var timed by rememberSaveable { mutableIntStateOf(0) }
     var step by rememberSaveable { mutableStateOf("") }
+    var exampleId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selecting by remember { mutableStateOf(false) }
     Panel {
         Heading("Новое упражнение")
         Field("Название", name) { name = it.take(80) }
         Field("Подсказка по технике", cue) { cue = it.take(300) }
+        val example = Coach.catalog.firstOrNull { it.id == exampleId }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (example != null) GuideThumbnail(example, 48.dp)
+            Box(Modifier.weight(1f)) {
+                OutlinedButton(onClick = { selecting = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(example?.name ?: "Пример техники", Modifier.weight(1f))
+                    Text("▾")
+                }
+                DropdownMenu(expanded = selecting, onDismissRequest = { selecting = false },
+                    modifier = Modifier.heightIn(max = 320.dp)) {
+                    DropdownMenuItem(text = { Text("Без примера") },
+                        onClick = { exampleId = null; selecting = false })
+                    Coach.catalog.forEach { option ->
+                        DropdownMenuItem(text = { Text(option.name) },
+                            onClick = { exampleId = option.id; selecting = false })
+                    }
+                }
+            }
+        }
         Hint("Движение")
         ChipRow(Move.entries.map { it.title }, move) { move = it }
         Hint("Основная зона")
@@ -227,7 +303,7 @@ private fun CustomExercise(store: Store, close: () -> Unit) {
         val kg = if (step.isBlank()) 0.0 else step.replace(',', '.').toDoubleOrNull() ?: -1.0
         Primary("Сохранить в каталоге", name.isNotBlank() && cue.isNotBlank() && kg in 0.0..100.0) {
             val e = Exercise(uid(), name.trim(), Move.entries[move], Muscle.entries[muscle], Gear.entries[gear],
-                cue.trim(), step = kg, timed = timed == 1)
+                cue.trim(), step = kg, timed = timed == 1, exampleId = example?.id)
             store.update { it.copy(custom = it.custom + e) }
             close()
         }

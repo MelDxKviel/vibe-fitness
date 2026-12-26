@@ -99,17 +99,25 @@ fun feedback(context: Context, settings: Settings, reward: Boolean) {
                 if (a.logs.lastOrNull()?.let { !it.goodForm || it.rir == 0 } == true) {
                     Tag(brief.title); Text(brief.message)
                 }
-                Hint("Далее  ·  ${a.position()}")
-                Heading(e.name)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Hint("Далее  ·  ${a.position()}")
+                        Heading(e.name)
+                    }
+                    GuideButton(e)
+                }
                 Hint(brief.comparisons[e.id] ?: slot.note)
             }
             Primary("Закончить отдых",!wait) { send(Action(Kind.REST_END)) }
         }
         else -> {
-            Tag(a.position())
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) { Tag(a.position()) }
+                GuideButton(e)
+            }
             Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Sprite(if (!work) "energy" else if (e.timed) "shoe" else "strength",48.dp)
-                Title(e.name)
+                GuideThumbnail(e, 64.dp)
+                Box(Modifier.weight(1f)) { Title(e.name) }
             }
             if (a.logs.lastOrNull()?.skip == "Боль") Text(brief.message,color = MaterialTheme.colorScheme.error)
             if (slot.note.isNotBlank()) Hint(slot.note)
@@ -144,8 +152,7 @@ fun feedback(context: Context, settings: Settings, reward: Boolean) {
             }
             if (work) Panel {
                 Toggle("Техника сохранена",good) { good = it }
-                Heading("Техника")
-                Technique(e)
+                Tag("${e.muscle.title} · ${e.gear.title}" + if (e.perHand) " · вес на руку" else "")
                 Text(e.cue)
             }
         }

@@ -462,15 +462,3 @@ private fun anatomy(rear: Boolean): List<Contour> = buildList {
         }
     }
 }
-
-@Composable fun Technique(e: Exercise) {
-    Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Figure(Modifier.width(76.dp).height(133.dp),e.muscle in listOf(Muscle.BACK,Muscle.GLUTES),e.muscle,
-            { if (it == e.muscle) Coral else Color(0xFF5C5672) }) {}
-        Column {
-            Tag(e.move.title)
-            Text(e.muscle.title,fontWeight = FontWeight.Bold)
-            Hint(e.gear.title + if (e.perHand) " · вес на руку" else "")
-        }
-    }
-}

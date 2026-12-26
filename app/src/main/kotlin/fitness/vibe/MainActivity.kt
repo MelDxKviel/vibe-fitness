@@ -155,30 +155,32 @@ class MainActivity : ComponentActivity() {
             setup -> "setup"
             else -> route
         }
-        key(key) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
-                .padding(top = 12.dp, bottom = if (showNav) 118.dp else 28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error)
-                if (privacy || (!setup && active == null && summary == null && !showNav)) {
-                    TextButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null); Text("  Назад") }
-                }
-                when {
-                    privacy -> Privacy()
-                    setup || route == "Профиль" && active == null -> ProfileEditor(s,store,home) { route = "Данные" }
-                    active != null -> Workout(s, active, store, now)
-                    summary != null -> Results(s, stats, summary, now) { reward = null }
-                    route == "Зал" -> Gym(s,store,now,start)
-                    route == "Навыки" -> Skills(s,store,stats) { route = it }
-                    route == "Измерения" -> Measures(s,store,back)
-                    route == "Дневник" -> Journal(s,store,now)
-                    route == "Настройки" -> Preferences(s,store) { route = it }
-                    route == "Данные" -> DataScreen(s,store,home)
-                    route == "Интеграции" -> HealthScreen(s,store) { route = "Приватность" }
-                    route == "Справка" -> Help()
-                    route == "Герой" || route == "Сезон" -> Studio(s,stats,store,now,route == "Сезон")
-                    route == "Награды" -> Awards(s,stats)
-                    route == "Восстановление" -> Body(s,now)
-                    else -> Home(s,stats,store,now,start) { route = it }
+        GuideHost(s, now) {
+            key(key) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
+                    .padding(top = 12.dp, bottom = if (showNav) 118.dp else 28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error)
+                    if (privacy || (!setup && active == null && summary == null && !showNav)) {
+                        TextButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null); Text("  Назад") }
+                    }
+                    when {
+                        privacy -> Privacy()
+                        setup || route == "Профиль" && active == null -> ProfileEditor(s,store,home) { route = "Данные" }
+                        active != null -> Workout(s, active, store, now)
+                        summary != null -> Results(s, stats, summary, now) { reward = null }
+                        route == "Зал" -> Gym(s,store,now,start)
+                        route == "Навыки" -> Skills(s,store,stats) { route = it }
+                        route == "Измерения" -> Measures(s,store,back)
+                        route == "Дневник" -> Journal(s,store,now)
+                        route == "Настройки" -> Preferences(s,store) { route = it }
+                        route == "Данные" -> DataScreen(s,store,home)
+                        route == "Интеграции" -> HealthScreen(s,store) { route = "Приватность" }
+                        route == "Справка" -> Help()
+                        route == "Герой" || route == "Сезон" -> Studio(s,stats,store,now,route == "Сезон")
+                        route == "Награды" -> Awards(s,stats)
+                        route == "Восстановление" -> Body(s,now)
+                        else -> Home(s,stats,store,now,start) { route = it }
+                    }
                 }
             }
         }
