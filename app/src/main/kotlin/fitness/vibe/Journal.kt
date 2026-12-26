@@ -8,6 +8,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.*
+import kotlin.math.roundToInt
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
@@ -98,6 +102,7 @@ private fun Settings.mass(kg: Double) = "${(kg * scale).pretty()} $unit"
         if (selected.isNotEmpty() || checks.isNotEmpty()) Trend(s, selected, checks)
         else Hint("За период пока нет записей")
     }
+    Records(s, selected.map { it.id }.toSet())
     HistoryCalendar(all, today) { day ->
         from = day.label("ddMMuuuu")
         to = from
@@ -162,7 +167,7 @@ private fun Settings.mass(kg: Double) = "${(kg * scale).pretty()} $unit"
                     if (a.id in ids) a.ended to Progress.mastery(days.size).toDouble() else null
                 }
             }
-            5 -> sessions.takeLast(24).map { it.ended to Progress.stats(s, it.ended).level.toDouble() }
+            5 -> sessions.takeLast(24).map { it.ended to (it.levelAfter ?: Progress.stats(s, it.ended).level).toDouble() }
             in 6..8 -> (sessions.map { it.ended } + checks.map { it.at }).distinct().sorted().takeLast(24)
                 .mapNotNull { at -> Progress.stats(s, at).skills[mode - 6].score?.let { at to it.toDouble() } }
             9 -> checks.filter { it.source == "Вручную" }.map { it.at to it.sore.size.toDouble() }
@@ -172,9 +177,38 @@ private fun Settings.mass(kg: Double) = "${(kg * scale).pretty()} $unit"
     if (data.isEmpty()) { Hint("Нет замеров за период"); return }
     val high = data.maxOf { it.second }
     val low = data.minOf { it.second }
-    val line = lagoon
-    val grid = ink.copy(alpha = 0.1f)
-    Canvas(Modifier.fillMaxWidth().height(100.dp).padding(6.dp)) {
+    val line = when (mode) { 0,3,6 -> Coral; 1,4,8 -> Violet; else -> Mint }
+    val grid = Color.White.copy(alpha = 0.1f)
+    var cursor by remember(data, mode, pick) { mutableIntStateOf(data.lastIndex) }
+    val point = data[cursor]
+    val delta = point.second - data.first().second
+    val date = point.first.local().format(DateTimeFormatter.ofPattern("d MMM · HH:mm",ru))
+    val label = "${point.second.pretty()} $unit"
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Column {
+            Hint(date)
+            Heading(label)
+        }
+        if (cursor > 0) Column(horizontalAlignment = Alignment.End) {
+            Hint("С начала")
+            Text((if (delta > 0) "+" else "") + delta.pretty() + " " + unit, fontWeight = FontWeight.Bold,
+                color = if (delta < 0) accent else lagoon)
+        }
+    }
+    Canvas(Modifier.fillMaxWidth().height(148.dp).background(
+        Brush.linearGradient(listOf(Color(0xFF372349),Night,Color(0xFF0D393D))),
+        androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).padding(16.dp)
+        .semantics {
+            contentDescription = "$date · $label"
+            if (data.size > 1) setProgress { value ->
+                cursor = value.roundToInt().coerceIn(data.indices)
+                true
+            }
+        }.pointerInput(data,mode,pick) {
+            detectTapGestures { point ->
+                cursor = (point.x / size.width * data.lastIndex).roundToInt().coerceIn(data.indices)
+            }
+        }) {
         repeat(3) { val y = it * size.height / 2; drawLine(grid, Offset(0f, y), Offset(size.width, y)) }
         val dots = data.mapIndexed { i, point ->
             val x = if (data.size == 1) size.width / 2 else size.width * i / data.lastIndex
@@ -190,11 +224,17 @@ private fun Settings.mass(kg: Double) = "${(kg * scale).pretty()} $unit"
         }
         dots.zipWithNext().forEach { (a, b) -> drawLine(line, a, b, 3.dp.toPx()) }
         if (dots.size < 36) dots.forEach { drawCircle(line, 3.dp.toPx(), it) }
-        drawCircle(Coral.copy(alpha = .25f), 10.dp.toPx(), dots.last())
-        drawCircle(Coral, 5.dp.toPx(), dots.last())
+        val focus = dots[cursor]
+        drawLine(Color.White.copy(.35f),Offset(focus.x,0f),Offset(focus.x,size.height))
+        drawCircle(line.copy(alpha = .3f), 11.dp.toPx(), focus)
+        drawCircle(Color.White, 5.dp.toPx(), focus)
+        drawCircle(line, 3.dp.toPx(), focus)
     }
-    fun Pair<Long, Double>.label() = "${first.local().toLocalDate().label()} · ${second.pretty()} $unit"
-    Hint(if (data.size == 1) data.last().label() else "${data.first().label()}  →  ${data.last().label()}")
+    if (data.size > 1) Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        TextButton(onClick = { cursor = (cursor - 1).coerceAtLeast(0) }, enabled = cursor > 0) { Text("←") }
+        Hint("${cursor + 1} / ${data.size}")
+        TextButton(onClick = { cursor = (cursor + 1).coerceAtMost(data.lastIndex) }, enabled = cursor < data.lastIndex) { Text("→") }
+    }
     if (mode == 5 && sessions.size > 24) Hint("Последние 24 занятия периода")
     if (mode in 6..8) Hint("Оценка на момент записи · до 24 последних точек")
     if (mode == 9) Hint("Число отмеченных зон в ручных замерах")
