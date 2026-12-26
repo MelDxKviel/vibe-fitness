@@ -84,4 +84,60 @@ class CoachTest {
         assertEquals(Move.CARDIO, plan[1].exercise.move)
         assertTrue(plan.sumOf { (if (it.exercise.timed) it.reps else 45) + it.rest } <= 15 * 60)
     }
+
+    @Test fun fourWeekCycleUsesCompletedWorkAndSeparatesLoadFromVolume() {
+        val strength = manual.copy(profile = Profile(goal = Goal.STRENGTH))
+        val weeks = (1..4).map { count ->
+            strength.copy(history = List(count) { session(3 + 7 * it) }.reversed())
+        }
+        weeks.forEachIndexed { index, state ->
+            assertTrue(coachBrief(state, now).phase.startsWith("${index + 1}/4"))
+        }
+        assertEquals(27.5, weeks[1].tasks().first().kg, 0.0)
+        assertEquals(3, weeks[2].tasks().size)
+        assertTrue(weeks[2].tasks().all { it.kg == 25.0 && it.reps == 12 })
+        assertEquals(25.0, weeks[3].tasks().single().kg, 0.0)
+        val unconfirmed = weeks[2].copy(history = listOf(session(17), session(10), session(3, rir = null)))
+        assertTrue(unconfirmed.tasks().size < 3)
+    }
+
+    @Test fun longBreakResetsCycleEvenAfterFirstReturn() {
+        val before = manual.copy(history = listOf(session(40), session(25)))
+        assertTrue(coachBrief(before, now).phase.contains("Возвращение"))
+        val resumed = before.copy(history = before.history + session(3))
+        assertTrue(coachBrief(resumed, now).phase.contains("Калибровка"))
+        assertEquals(25.0, resumed.tasks().first().kg, 0.0)
+    }
+
+    @Test fun briefExplainsOnlyEligibleMovementsAndActualWork() {
+        val state = manual.copy(history = listOf(session(3, skip = true)))
+        val brief = coachBrief(state, now)
+        assertTrue(brief.canTrain)
+        assertTrue(brief.goal.contains(press.name))
+        assertTrue(brief.comparisons.getValue(press.id).contains("12 повт. · 25 кг"))
+        val blocked = coachBrief(state.copy(profile = Profile(banned = setOf(Move.PRESS))), now)
+        assertFalse(blocked.canTrain)
+        assertTrue(blocked.comparisons.isEmpty())
+        val sore = coachBrief(state.copy(checks = listOf(CheckIn(now, sore = setOf(Muscle.CHEST)))), now)
+        assertFalse(sore.canTrain)
+        assertTrue(sore.reasons.any { it.contains("грудь") })
+    }
+
+    @Test fun poorSleepOverridesProgressionAndShortSetsStayShort() {
+        val tired = manual.copy(history = listOf(session(10), session(3)), checks = listOf(CheckIn(now, sleep = 5.0)))
+        assertTrue(coachBrief(tired, now).reasons.any { it.contains("Сон 5 ч") })
+        assertEquals(22.5, tired.tasks().single().kg, 0.0)
+        assertTrue(tired.copy(history = listOf(session(3, reps = 5))).tasks().single().reps <= 5)
+    }
+
+    @Test fun cardioGrowsInSmallSteps() {
+        val bike = Coach.catalog.first { it.id == "bike" }
+        val slot = Slot(bike, 180)
+        val sessions = listOf(10, 3).map { days ->
+            val at = now - days * day
+            Session(at, listOf(slot), logs = listOf(Log(slot, at)), ended = at)
+        }
+        val s = State(profile = Profile(goal = Goal.ENDURANCE), history = sessions, template = listOf(bike.id))
+        assertEquals(210, s.tasks().single().reps)
+    }
 }

@@ -25,16 +25,29 @@ fun Gym(s: State, store: Store, now: Long, start: () -> Unit) {
     ChipRow(listOf("Сегодня", "Мой план", "Каталог"), tab) { tab = it }
     when (tab) {
         0 -> {
+            val brief = remember(s, now / 60_000) { coachBrief(s, now) }
             Readiness(s, store, now)
             Panel {
-                Heading(if (s.template.isEmpty()) "План тренера" else "Мой план")
-                if (tasks.isEmpty()) {
-                    Hint(when {
-                        s.away -> "Сейчас включена пауза. Вернуться к занятиям можно в настройках."
-                        s.profile.age < 18 -> "План рассчитан на взрослых."
-                        else -> "Подходящих упражнений нет. Дай мышцам восстановиться или проверь время, снаряды и ограничения."
-                    })
-                } else {
+                var why by rememberSaveable { mutableStateOf(false) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Sprite(if (brief.canTrain) "star" else "rest", 40.dp)
+                    Column(Modifier.weight(1f)) {
+                        Tag(brief.phase)
+                        Heading(brief.title)
+                    }
+                }
+                Text(brief.message)
+                TextButton(onClick = { why = !why }) { Text(if (why) "Свернуть" else "Почему так?") }
+                if (why) {
+                    brief.reasons.forEach { Hint("•  $it") }
+                    Tag("Ближайшая цель")
+                    Text(brief.goal, fontWeight = FontWeight.SemiBold)
+                }
+                if (tasks.isNotEmpty()) Primary("Начать тренировку", click = start)
+            }
+            Panel {
+                if (tasks.isNotEmpty()) {
+                    Heading(if (s.template.isEmpty()) "План тренера" else "Мой план")
                     val warm = plan.first().reps
                     Hint("Разминка и заминка по ${warm.toLong().clock()} · рабочих подходов ${tasks.values.sumOf { it.size }}")
                     tasks.entries.forEachIndexed { index, (e, sets) ->
@@ -46,9 +59,9 @@ fun Gym(s: State, store: Store, now: Long, start: () -> Unit) {
                             else -> ""
                         }
                         GymRow(e, "${index + 1}. ${e.name}", "${sets.size} × ${first.reps} " +
-                            (if (e.timed) "с" else "повт.") + load + if (e.perHand) " на руку" else "", first.note)
+                            (if (e.timed) "с" else "повт.") + load + if (e.perHand) " на руку" else "", first.note,
+                            comparison = brief.comparisons[e.id])
                     }
-                    Primary("Начать тренировку", click = start)
                 }
                 TextButton(onClick = { tab = 1 }) { Text("Изменить состав") }
             }
@@ -132,7 +145,8 @@ fun Gym(s: State, store: Store, now: Long, start: () -> Unit) {
 }
 
 @Composable
-private fun GymRow(e: Exercise, title: String, subtitle: String, note: String, action: @Composable () -> Unit = {}) {
+private fun GymRow(e: Exercise, title: String, subtitle: String, note: String, comparison: String? = null,
+                   action: @Composable () -> Unit = {}) {
     var open by remember(e.id) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -143,9 +157,10 @@ private fun GymRow(e: Exercise, title: String, subtitle: String, note: String, a
         Text(if (open) "−" else "+", color = ink, style = MaterialTheme.typography.titleLarge)
     }
     if (open) {
+        comparison?.let { Text(it, color = lagoon, fontWeight = FontWeight.SemiBold) }
+        Hint(note)
         Technique(e)
         Text(e.cue)
-        Hint(note)
         action()
     }
 }

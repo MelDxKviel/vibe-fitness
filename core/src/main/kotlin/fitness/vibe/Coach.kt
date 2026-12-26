@@ -6,7 +6,7 @@ import fitness.vibe.Muscle.*
 import kotlin.math.floor
 import kotlin.math.round
 
-/** Gym rules v1. The clock is supplied by the session owner on both platforms. */
+/** Gym rules v2. The clock is supplied by the session owner on both platforms. */
 object Coach {
     private const val HOUR = 3_600_000L
     private const val DAY = 24 * HOUR
@@ -100,20 +100,32 @@ object Coach {
     private val Log.strained get() = !goodForm || (rir != null && rir <= 1)
 
     /** All dates refer to performed work. A skipped day never resets a break. */
-    private class Context(val s: State, val now: Long) {
+    internal class Context(val s: State, val now: Long) {
         val p = s.profile
         val check = s.check(now)
         val options = (catalog + s.custom).distinctBy { it.id }.filter {
             allowed(p, it) && it.id !in s.active?.excluded.orEmpty()
         }
-        val history = s.history.sortedByDescending { it.started }
+        val history = s.history.filter { it.started <= now && it.ended <= now }.sortedByDescending { it.started }
         val work = history.flatMap { it.work }.filter { it.at <= now }
         val week = work.filter { now - it.at < WEEK }
-        val firstWeek = work.none { now - it.at >= WEEK }
         val returning = work.isNotEmpty() && work.none { now - it.at < RETURN }
+        // Anchor to real activity. A long break restarts calibration, even during a frozen XP streak.
+        private val anchor = run {
+            var start = now
+            for (at in work.map { it.at }.sortedDescending()) {
+                if (start - at >= RETURN) break
+                start = at
+            }
+            start
+        }
+        val firstWeek = now - anchor < WEEK
+        val cycleWeek = ((now - anchor) / WEEK % 4).toInt() + 1
+        val building = cycleWeek == 2 || cycleWeek == 3
         val fatigued = history.filter { it.work.isNotEmpty() && now - it.started < WEEK }
             .take(2).count { session -> session.work.count { it.strained } * 2 >= session.work.size } == 2
         val gentle = returning || check.lowEnergy || fatigued || p.limits.isNotEmpty()
+        val hold = !building || gentle || p.goal == Goal.MAINTAIN
         val recovery = Muscle.entries.associateWith { estimate(work, s, it, now) }
 
         fun ready(e: Exercise): Boolean {
@@ -158,8 +170,20 @@ object Coach {
                 .distinctBy { it.muscle }
         }
 
+        fun lastSession(e: Exercise) = history.firstOrNull { it.work.any { log -> log.exercise.id == e.id } }
+
+        fun practice(e: Exercise): Boolean {
+            if (gentle || cycleWeek != 3 || e.timed || p.goal !in listOf(Goal.STRENGTH, Goal.MUSCLE)) return false
+            val last = lastSession(e) ?: return false
+            val sets = last.work.filter { it.exercise.id == e.id }
+            return sets.size == 2 && last.plan.count { it.phase == Phase.WORK && it.exercise.id == e.id } == 2 &&
+                work.count { it.exercise.id == e.id } >= 4 &&
+                sets.all { now - it.at in 0 until RETURN && it.reps >= MIN_REPS && it.kg == sets.first().kg &&
+                    it.goodForm && (it.rir ?: 0) >= 2 && (e.step == 0.0 || it.kg > 0) }
+        }
+
         fun prescription(e: Exercise): Slot {
-            val last = history.firstOrNull { it.work.any { log -> log.exercise.id == e.id } }
+            val last = lastSession(e)
             val sets = last?.work.orEmpty().filter { it.exercise.id == e.id }
             val fresh = sets.isEmpty() || sets.none { now - it.at in 0 until RETURN }
             val light = gentle || fresh || firstWeek
@@ -176,7 +200,7 @@ object Coach {
                 else -> "Оставь 2–3 повтора в запасе."
             }
             if (e.timed) {
-                val seconds = when (e.move) {
+                val target = when (e.move) {
                     CARDIO -> when {
                         light -> 180
                         p.goal == Goal.ENDURANCE -> 600
@@ -184,6 +208,13 @@ object Coach {
                     }
                     GRIP -> if (light) 10 else 20
                     else -> if (light) 30 else 45
+                }
+                val previous = sets.minOfOrNull { it.reps }
+                val seconds = when {
+                    fresh || previous == null -> target
+                    sets.any { it.strained } -> minOf(target, maxOf(1, previous * 3 / 4))
+                    hold || e.move != CARDIO -> minOf(target, previous)
+                    else -> minOf(target, previous + 30)
                 }
                 val kg = if (e.step > 0 && !light && !sets.any { it.strained }) sets.minOf { it.kg } else 0.0
                 return Slot(e, seconds, kg, rest, note = "Комфортный темп. Остановись до утомления.")
@@ -203,14 +234,23 @@ object Coach {
             val confident = complete && sets.all { it.goodForm && (it.rir ?: 0) >= 2 && it.kg == kg }
             return when {
                 gentle || sets.any { it.strained || it.reps < MIN_REPS } ->
-                    Slot(e, MIN_REPS, aligned(kg - step, step), rest, note = "Снизь нагрузку, сохраняя технику.")
+                    Slot(e, minOf(MIN_REPS, sets.minOf { it.reps }), aligned(kg - step, step), rest,
+                        note = if (gentle) note else "В прошлый раз было трудно. Снизь нагрузку.")
                 plateau && !confident -> Slot(e, MIN_REPS, kg, rest,
                     note = "Четыре занятия без изменений. Проверь технику и восстановление. Можно выбрать замену.")
-                light || !confident || p.goal == Goal.MAINTAIN -> Slot(e, reps, kg, rest, note = note)
-                reps < MAX_REPS -> Slot(e, minOf(MAX_REPS, reps + 2), kg, rest, note = note)
+                practice(e) -> Slot(e, reps, kg, rest, note = "Знакомое движение с запасом. Сохрани вес и технику.")
+                hold -> Slot(e, reps, kg, rest, note = note)
+                !confident -> Slot(e, reps, kg, rest, note = when {
+                    !complete -> "В прошлый раз выполнена часть плана. Оставим вес прежним."
+                    sets.any { it.rir == null } -> "Без оценки запаса прибавки нет. Отметь, как прошёл подход."
+                    else -> "Закрепи одинаковый комфортный вес во всех подходах."
+                })
+                reps < MAX_REPS -> Slot(e, minOf(MAX_REPS, reps + 2), kg, rest,
+                    note = "Запас был во всех подходах. Если удобно, добавь повторы.")
                 step > 0 && step <= kg * MAX_INCREASE ->
                     Slot(e, MIN_REPS, aligned(kg + step, step), rest, note = "Попробуй один шаг веса, если комфортно.")
-                else -> Slot(e, reps, kg, rest, note = note)
+                else -> Slot(e, reps, kg, rest,
+                    note = if (step > 0 && kg > 0) "Следующий шаг веса слишком велик. Закрепи технику." else note)
             }
         }
     }
@@ -223,26 +263,28 @@ object Coach {
         return round(floor(kg / step + 1e-8) * step * 1000) / 1000
     }
 
-    fun plan(s: State, now: Long): List<Slot> {
+    fun plan(s: State, now: Long): List<Slot> = plan(Context(s, now))
+
+    internal fun plan(ctx: Context): List<Slot> {
+        val s = ctx.s
         if (s.away || s.profile.age < 18) return emptyList()
-        val ctx = Context(s, now)
         val p = s.profile
         val budget = p.minutes.coerceIn(0, 180) * 60
         val bookend = minOf(300, budget / 4)
         var left = budget - 2 * bookend
         val slots = mutableListOf<Slot>()
         val limit = when {
-            s.template.isNotEmpty() -> 8
             ctx.gentle -> 3
+            s.template.isNotEmpty() -> 8
             ctx.firstWeek -> 4
             else -> (8 - p.days).coerceIn(4, 7)
         }
         for (e in ctx.selection().take(limit)) {
             val base = ctx.prescription(e)
-            val familiar = ctx.work.count { it.exercise.move == e.move } >= 4
             val count = when {
-                e.timed || ctx.gentle || ctx.work.none { it.exercise.id == e.id } -> 1
-                familiar && !ctx.firstWeek && p.goal in listOf(Goal.STRENGTH, Goal.MUSCLE) -> 3
+                e.timed || ctx.gentle || ctx.work.none { it.exercise.id == e.id && ctx.now - it.at < RETURN } -> 1
+                ctx.practice(e) -> 3
+                ctx.cycleWeek == 4 -> 1
                 else -> 2
             }
             val available = 10 - ctx.week.count { it.exercise.muscle == e.muscle } -
@@ -301,6 +343,8 @@ object Coach {
         val e = log.exercise
         val step = increment(p, e)
         val shorten = a.work.takeLast(2).count { it.strained } == 2
+        val increase = log.rir != null && log.rir >= 4 && !e.timed &&
+            Context(s, now).let { !it.hold && !it.practice(e) }
         val next = a.plan.drop(a.logs.size).mapNotNull { slot ->
             when {
                 !allowed(p, slot.exercise) || slot.exercise.id in a.excluded -> null
@@ -313,7 +357,7 @@ object Coach {
                     kg = aligned(minOf(slot.kg, log.kg) - step, step),
                     note = "Снизь нагрузку. Можно завершить упражнение.")
                 else -> slot.copy(kg = aligned(log.kg, step),
-                    reps = if (log.rir != null && log.rir >= 4 && !e.timed && !s.check(now).lowEnergy)
+                    reps = if (increase)
                         minOf(MAX_REPS, slot.reps + 1) else slot.reps)
             }
         }
