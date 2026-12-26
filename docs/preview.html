@@ -1,18 +1,103 @@
 <!doctype html>
-<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Vibe Fitness · Экраны 1.0</title>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vibe Fitness · 1.1.0</title>
 <style>
-*{box-sizing:border-box}body{margin:0 auto;padding:32px 4vw;background:radial-gradient(ellipse at 10% 0%,#362749,transparent 58%),#0f0f1c;color:white;font:16px system-ui}header{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:28px}h1{font-size:clamp(28px,4vw,48px);font-weight:950;font-style:italic;letter-spacing:-.05em;margin:0}b{color:#ff8968}nav{display:flex;gap:10px}a{color:inherit;text-decoration:none}nav a{padding:12px 20px;border:1px solid #fff4;border-radius:32px;background:#ffffff13}nav a:hover{color:#5be7c9}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,275px),1fr));gap:26px}figure{margin:0}img{width:100%;border-radius:8%/4%;display:block;box-shadow:0 12px 36px #08071866}img.round{border-radius:50%;border:10px solid #383842;max-width:330px;margin:36px auto}figcaption{font-size:16px;font-weight:600;margin:0 0 14px;color:#d4cde8}footer{margin-top:24px;color:#b9b4cf}
-</style>
-<header><h1>VIBE <b>FITNESS</b></h1><nav><a href="Vibe-Fitness-Phone.apk" download>Android ↓</a><a href="Vibe-Fitness-Watch.apk" download>Wear OS ↓</a></nav></header>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#69f1d0;--frost:1px solid #fff3}
+body{margin:0 auto;padding:24px clamp(16px,4vw,70px);max-width:1560px;background:radial-gradient(ellipse at 12% 0%,#432449,transparent 58%),radial-gradient(ellipse at bottom right,#123434,transparent 62%),#0f0f1c fixed;background-attachment:fixed;color:white;font:16px system-ui}
+header,h1,nav,section,dialog div{display:flex;align-items:center;gap:12px}
+header{justify-content:space-between;flex-wrap:wrap}
+h1{font-size:clamp(23px,3vw,42px);font-weight:950;font-style:italic;letter-spacing:-.05em;margin:0}
+b{color:#ff8968}small{font:600 13px system-ui;letter-spacing:.01em;color:var(--mint)}
+a{color:inherit;text-decoration:none}
+button,nav a{font:600 14px system-ui;cursor:pointer;white-space:nowrap;color:inherit;padding:12px 19px;border:var(--frost);border-radius:36px;background:linear-gradient(165deg,#fff2,transparent),#fff1}
+button:hover,nav a:hover{color:var(--mint)}
+nav a:first-child{color:#191223;background:linear-gradient(125deg,#ffba75,#ff7985)}
+section{position:sticky;top:10px;z-index:1;margin:24px 0 30px;padding:5px;width:max-content;max-width:100%;overflow:auto;scrollbar-width:none;border-radius:32px;background:#1f1c32de;box-shadow:0 10px 24px #08071866,inset 0 1px 3px #ffffff38;backdrop-filter:blur(20px);border:var(--frost);gap:2px}
+section button{background:none;border-color:transparent;padding:11px 16px}
+button[aria-pressed=true]{color:#102824;background:var(--mint)}
+main{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:36px 2vw}
+figure{margin:0}
+img{width:100%;border-radius:9%/4%;display:block;box-shadow:0 12px 36px #08071866;outline:1px solid #fff2}
+figure a{display:block;cursor:zoom-in}
+img.round{border-radius:50%;border:10px solid #383842;max-width:345px;margin:36px auto}
+figcaption{font-size:16px;font-weight:600;margin:0 0 14px;color:#e3def4}
+footer{padding:42px 0 16px;color:#b9b4cf;font-size:14px}
+dialog{background:transparent;border:0;padding:0;max-width:96vw;max-height:99dvh;color:white}
+dialog::backdrop{background:#090914ed;backdrop-filter:blur(16px)}
+dialog img{width:auto;max-width:94vw;max-height:84dvh;object-fit:contain;margin:auto}
+dialog img.round{width:min(86vw,62vh);max-width:none;margin:0 auto}
+dialog div{justify-content:center;margin:10px 0;gap:6px}
+dialog button{padding:10px 15px}
+@media(max-width:1120px){main{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:820px){main{grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 16px}}
+@media(max-width:530px){main{grid-template-columns:1fr}section button{padding:10px 12px}}
+</style></head>
+<body>
+<header>
+<h1><svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40"><defs><linearGradient id="sun" x2="0" y2="1"><stop stop-color="#ffce88"/><stop offset="1" stop-color="#ed4973"/></linearGradient></defs><circle cx="20" cy="17" r="17" fill="url(#sun)"/><path d="M2 9H11L20 24 29 9H38L23 34H17Z" fill="#141226"/><path d="M9 36H31M14 39H26" stroke="#5be7c9" stroke-width="1.6"/></svg><span>VIBE <b>FITNESS</b></span><small>1.1.0</small></h1>
+<nav aria-label="Скачать APK"><a href="Vibe-Fitness-Phone.apk" download>Android ↓</a><a href="Vibe-Fitness-Watch.apk" download>Wear OS ↓</a></nav>
+</header>
+<section aria-label="Разделы" hidden><button aria-pressed="true">Все</button><button aria-pressed="false">Герой</button><button aria-pressed="false">Зал</button><button aria-pressed="false">Прогресс</button><button aria-pressed="false">Часы</button></section>
 <main>
-<figure><figcaption>Тёмная тема</figcaption><a href="screens/06-dark.png"><img src="screens/06-dark.png" alt="Тёмная тема"></a></figure>
-<figure><figcaption>Светлая тема</figcaption><a href="screens/02-home.png"><img src="screens/02-home.png" alt="Светлая тема"></a></figure>
-<figure><figcaption>Подход</figcaption><a href="screens/03-work.png"><img src="screens/03-work.png" alt="Подход"></a></figure>
-<figure><figcaption>Часы</figcaption><a href="screens/watch.png"><img class="round" src="screens/watch.png" alt="Часы"></a></figure>
-<figure><figcaption>Профиль</figcaption><a href="screens/01-setup.png"><img src="screens/01-setup.png" alt="Профиль"></a></figure>
-<figure><figcaption>Отдых</figcaption><a href="screens/04-rest.png"><img src="screens/04-rest.png" alt="Отдых"></a></figure>
-<figure><figcaption>Итоги</figcaption><a href="screens/05-results.png"><img src="screens/05-results.png" alt="Итоги"></a></figure>
-<figure><figcaption>Восстановление</figcaption><a href="screens/07-recovery.png"><img src="screens/07-recovery.png" alt="Восстановление"></a></figure>
-</main><footer>1.0.0 · Снимки интерфейса Compose из тестов Robolectric. Данные в примерах вымышлены.</footer>
-</html>
+<figure data-group="Герой"><figcaption>Гардероб</figcaption><a href="screens/08-style.png"><img src="screens/08-style.png" alt="Гардероб"></a></figure>
+<figure data-group="Герой"><figcaption>Новый уровень</figcaption><a href="screens/14-level.png"><img src="screens/14-level.png" alt="Новый уровень"></a></figure>
+<figure data-group="Зал"><figcaption>Главная</figcaption><a href="screens/02-home.png"><img src="screens/02-home.png" alt="Главная"></a></figure>
+<figure data-group="Прогресс"><figcaption>Дерево способностей</figcaption><a href="screens/11-tree.png"><img src="screens/11-tree.png" alt="Дерево способностей"></a></figure>
+<figure data-group="Зал"><figcaption>Решение тренера</figcaption><a href="screens/13-coach.png"><img loading="lazy" src="screens/13-coach.png" alt="Решение тренера"></a></figure>
+<figure data-group="Зал"><figcaption>Подход</figcaption><a href="screens/03-work.png"><img loading="lazy" src="screens/03-work.png" alt="Подход"></a></figure>
+<figure data-group="Зал"><figcaption>Отдых</figcaption><a href="screens/04-rest.png"><img loading="lazy" src="screens/04-rest.png" alt="Отдых"></a></figure>
+<figure data-group="Зал"><figcaption>Первая награда</figcaption><a href="screens/05-results.png"><img loading="lazy" src="screens/05-results.png" alt="Первая награда"></a></figure>
+<figure data-group="Герой"><figcaption>Сезон</figcaption><a href="screens/09-season.png"><img loading="lazy" src="screens/09-season.png" alt="Сезон"></a></figure>
+<figure data-group="Герой"><figcaption>Коллекция</figcaption><a href="screens/10-unlocks.png"><img loading="lazy" src="screens/10-unlocks.png" alt="Коллекция"></a></figure>
+<figure data-group="Прогресс"><figcaption>Дневник</figcaption><a href="screens/12-history.png"><img loading="lazy" src="screens/12-history.png" alt="Дневник"></a></figure>
+<figure data-group="Прогресс"><figcaption>Восстановление</figcaption><a href="screens/07-recovery.png"><img loading="lazy" src="screens/07-recovery.png" alt="Восстановление"></a></figure>
+<figure data-group="Герой"><figcaption>Создание героя</figcaption><a href="screens/01-setup.png"><img loading="lazy" src="screens/01-setup.png" alt="Создание героя"></a></figure>
+<figure data-group="Зал"><figcaption>После занятия</figcaption><a href="screens/06-dark.png"><img loading="lazy" src="screens/06-dark.png" alt="После занятия"></a></figure>
+<figure data-group="Часы"><figcaption>План на часах</figcaption><a href="screens/watch-home.png"><img loading="lazy" class="round" src="screens/watch-home.png" alt="План на часах"></a></figure>
+<figure data-group="Часы"><figcaption>В зале</figcaption><a href="screens/watch.png"><img loading="lazy" class="round" src="screens/watch.png" alt="В зале"></a></figure>
+<figure data-group="Часы"><figcaption>Награда на часах</figcaption><a href="screens/watch-reward.png"><img loading="lazy" class="round" src="screens/watch-reward.png" alt="Награда на часах"></a></figure>
+</main>
+<dialog aria-label="Просмотр экрана"><img alt=""><div><button aria-label="Предыдущий">←</button><button>Закрыть</button><button aria-label="Следующий">→</button></div></dialog>
+<footer>17 экранов Android и Wear OS из тестов Compose в Robolectric. Данные профилей вымышлены.</footer>
+<script>
+const cards = [...document.querySelectorAll('figure')]
+const tabs = document.querySelector('section')
+tabs.hidden = false
+for (const tab of tabs.children) tab.onclick = () => {
+  for (const other of tabs.children) other.setAttribute('aria-pressed', other === tab)
+  for (const card of cards) card.hidden = tab.textContent !== 'Все' && card.dataset.group !== tab.textContent
+  window.scrollTo(0,0)
+}
+const modal = document.querySelector('dialog'), image = modal.querySelector('img')
+let current
+function show(card) {
+  current = card
+  const src = card.querySelector('img')
+  image.src = src.src
+  image.alt = src.alt
+  image.className = src.className
+  if (!modal.open) modal.showModal()
+}
+function step(n) {
+  const pages = cards.filter(el => !el.hidden)
+  show(pages[(pages.indexOf(current) + pages.length + n) % pages.length])
+}
+for (const card of cards) card.querySelector('a').onclick = event => {
+  if (event.ctrlKey || event.metaKey || !modal.showModal) return
+  event.preventDefault()
+  show(card)
+}
+const controls = modal.querySelectorAll('button')
+controls[0].onclick = () => step(-1)
+controls[1].onclick = () => modal.close()
+controls[2].onclick = () => step(1)
+modal.onclick = event => { if (event.target === modal) modal.close() }
+modal.onkeydown = event => {
+  if (event.key === 'ArrowLeft') step(-1)
+  if (event.key === 'ArrowRight') step(1)
+}
+</script>
+</body></html>
