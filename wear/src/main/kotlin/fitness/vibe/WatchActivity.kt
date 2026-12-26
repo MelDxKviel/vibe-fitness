@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -325,6 +326,41 @@ class WatchActivity : ComponentActivity() {
 
 private fun clock(seconds: Long) = String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60)
 
+@Composable private fun TechniqueScreen(e: Exercise, timer: String?, back: () -> Unit) {
+    val code = e.guideKey()
+    val guide = code?.let { techniqueGuides[it] }
+    val height = LocalConfiguration.current.screenHeightDp.dp
+    Column(Modifier.fillMaxSize().padding(top = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Label(timer ?: "Техника", 12, Mint, true)
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)
+            .padding(bottom = height * .42f), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Label(e.name, 14, Color.White, true)
+            if (e.exampleId != null || guide == null || e.id.startsWith("warm_") || e.id.startsWith("cool_")) {
+                if (e.cue.isNotBlank()) Label(e.cue, 13)
+            }
+            if (code != null && guide != null) {
+                if (e.exampleId != null) {
+                    val original = Coach.catalog.firstOrNull { it.id == code }?.name
+                    Label(if (original == null) "Пример" else "Пример · $original", 13, Gold, true)
+                }
+                for (finish in listOf(false, true)) {
+                    val title = if (finish) "Движение" else "Исходная поза"
+                    Image(painterResource(guideFrame(code, finish)), title, Modifier.size(height * .49f))
+                    Label(title, 14, Gold, true)
+                    Label(if (finish) guide.move else guide.setup)
+                }
+                Label("Возврат", 14, Mint, true)
+                Label(guide.reset)
+                Label("Проверь", 14, Mint, true)
+                Label(guide.check)
+                Label(guide.avoid, 13, Pink)
+            }
+            Touch("Назад", Mint, click = back)
+        }
+    }
+}
+
 @Composable private fun Workout(s: State, a: Session, send: (Action) -> Unit) {
     val current = a.current ?: return
     val e = current.exercise
@@ -360,6 +396,16 @@ private fun clock(seconds: Long) = String.format(Locale.ROOT, "%02d:%02d", secon
     val rirNames = listOf("На пределе · 0", "Тяжело · 1", "Нормально · 2–3", "Легко · 4+")
     val rirValues = listOf(0, 1, 2, 4)
     BackHandler(menu.isNotEmpty()) { menu = "" }
+    if (menu == "technique") {
+        val timer = when {
+            a.pausedAt != 0L -> "Пауза"
+            resting -> "Отдых · " + clock((a.restUntil - now + 999) / 1000)
+            e.timed && end > a.duration(now) -> clock(end - a.duration(now))
+            else -> null
+        }
+        TechniqueScreen(e, timer) { menu = "" }
+        return
+    }
     key(current.id, a.rev, resting, menu) {
         ScrollBody {
             when (menu) {
@@ -438,6 +484,7 @@ private fun clock(seconds: Long) = String.format(Locale.ROOT, "%02d:%02d", secon
                         Touch("Стоп", Pink, Modifier.weight(1f)) { menu = "alert" }
                     }
                     if (canSwap && compact) Touch("⇄ Заменить") { menu = "swap" }
+                    Touch("Техника") { menu = "technique" }
                     if (!paused && !resting) {
                         if (e.timed) {
                             val seconds = (end - a.duration(now)).coerceAtLeast(0)
