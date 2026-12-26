@@ -99,7 +99,10 @@ fun feedback(context: Context, settings: Settings, reward: Boolean) {
         }
         else -> {
             Tag(a.position())
-            Title(e.name)
+            Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Sprite(if (!work) "energy" else if (e.timed) "shoe" else "strength",48.dp)
+                Title(e.name)
+            }
             if (slot.note.isNotBlank()) Hint(slot.note)
             Panel {
                 if (step > 0) Stepper(if (e.perHand) "$unit на руку" else unit,
@@ -111,9 +114,9 @@ fun feedback(context: Context, settings: Settings, reward: Boolean) {
                 if (e.timed) TextButton(onClick = { deadline = if (deadline > 0) 0 else a.duration(now) + reps }) {
                     Text(if (deadline > 0) "Сбросить отсчёт" else "Запустить отсчёт")
                 }
-                if (step > 0 && kg == 0.0) Hint("Выберите минимальный комфортный вес. Нажмите на значение для ввода. Без ввода вес не определён.")
+                if (step > 0 && kg == 0.0) Hint("Лёгкий вес · нажмите «Мин.» для ввода")
                 if (work && !e.timed) {
-                    Hint("Сколько повторов осталось в запасе?")
+                    Hint("Повторы в запасе")
                     ChipRow(listOf("4+ · легко","2–3","1 · тяжело","0","Не знаю"),listOf(4,2,1,0,-1).indexOf(rir)) {
                         rir = listOf(4,2,1,0,-1)[it]
                     }
@@ -145,6 +148,10 @@ fun feedback(context: Context, settings: Settings, reward: Boolean) {
             Hint("Головокружение, предобморок, резкая слабость, необычная одышка, давление или боль в груди требуют остановки. При опасных симптомах немедленно вызовите экстренную помощь.")
             Primary("Остановить тренировку") { send(Action(Kind.ALERT)) }
             if (!paused && rest == 0L) OutlinedButton(onClick = { send(Action(Kind.PAIN)) }) { Text("Местная боль · исключить движение") }
+            if ((paused || rest > 0) && a.logs.lastOrNull()?.work == true)
+                OutlinedButton(onClick = { send(Action(Kind.PAIN,value = "previous")) }) {
+                    Text("Боль после подхода · исключить движение и завершить")
+                }
             Hint("При местной боли движение блокируется до пересмотра в профиле.")
         }
         "weight","reps" -> {
@@ -208,8 +215,9 @@ fun feedback(context: Context, settings: Settings, reward: Boolean) {
         Heading("Остановитесь и обратитесь за помощью")
         Text("При боли или давлении в груди, выраженной одышке или предобмороке немедленно вызовите местную экстренную помощь. Не возобновляйте занятие.")
     }
-    Box(Modifier.fillMaxWidth().clickable(onClick = finish)) {
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).clickable(onClick = finish)) {
         Coast(Modifier.matchParentSize())
+        Box(Modifier.align(Alignment.CenterEnd).padding(end = 14.dp)) { Sprite("trophy",100.dp) }
         Column(Modifier.padding(20.dp)) {
             Tag("Тренировка завершена",Mint)
             Text("+$xp XP",fontSize = 44.sp,fontWeight = FontWeight.Black,color = Color.White)

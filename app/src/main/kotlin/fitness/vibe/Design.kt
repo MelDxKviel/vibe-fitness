@@ -8,11 +8,13 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -81,9 +83,23 @@ val LocalMotion = compositionLocalOf { true }
         letterSpacing = 1.sp, color = color)
 }
 @Composable fun Primary(text: String, enabled: Boolean = true, click: () -> Unit) {
-    Button(onClick = click, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-        shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(containerColor = Coral, contentColor = Night)) {
-        Text(text, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, textAlign = TextAlign.Center)
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) .965f else 1f,
+        if (LocalMotion.current) spring(stiffness = 750f) else snap(),label = "Нажатие")
+    val gradient = if (enabled) listOf(Color(0xFFFFB473),Color(0xFFFF8968),Color(0xFFFF7690))
+        else listOf(ink.copy(.13f),ink.copy(.13f))
+    Row(Modifier.fillMaxWidth().graphicsLayer { scaleX = scale;scaleY = scale }
+        .shadow(if (enabled) 9.dp else 0.dp,CircleShape,ambientColor = Coral,spotColor = Color(0xFFDE4373))
+        .clip(CircleShape).background(Brush.horizontalGradient(gradient))
+        .background(Brush.verticalGradient(0f to Color.White.copy(.36f),.22f to Color.Transparent,1f to Color.Transparent))
+        .border(1.dp,Brush.verticalGradient(listOf(Color.White.copy(.7f),Color.Transparent,Color.White.copy(.38f))),CircleShape)
+        .clickable(interactionSource = interaction,indication = LocalIndication.current,enabled = enabled,role = Role.Button,onClick = click)
+        .heightIn(min = 59.dp).padding(horizontal = 16.dp,vertical = 8.dp),
+        horizontalArrangement = Arrangement.Center,verticalAlignment = Alignment.CenterVertically) {
+        if (text == "Начать тренировку") { Icon(Icons.Default.PlayArrow,null,tint = Night); Spacer(Modifier.width(6.dp)) }
+        Text(text,color = if (enabled) Night else ink.copy(.55f),fontWeight = FontWeight.ExtraBold,
+            fontSize = 17.sp,textAlign = TextAlign.Center)
     }
 }
 @OptIn(ExperimentalLayoutApi::class)
@@ -128,7 +144,7 @@ private fun String.replaceIfNumber(number: Boolean) = if (number) replace(',', '
         .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Icon(icon, null, tint = lagoon)
         Text(label, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-        Icon(Icons.Default.KeyboardArrowRight, null, tint = ink.copy(alpha = .6f))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = ink.copy(alpha = .6f))
     }
 }
 @Composable fun Meter(fraction: Float, color: Color = lagoon, track: Color = ink.copy(.12f)) {

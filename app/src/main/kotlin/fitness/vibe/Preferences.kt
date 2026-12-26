@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -61,7 +62,7 @@ fun resumeGame(store: Store) {
     Panel {
         Link("Профиль, цели и ограничения",Icons.Default.Person) { go("Профиль") }
         Link("Часы и Health Connect",Icons.Default.Favorite) { go("Интеграции") }
-        Link("Данные и резервная копия",Icons.Default.List) { go("Данные") }
+        Link("Данные и резервная копия",Icons.AutoMirrored.Filled.List) { go("Данные") }
         Link("Как это работает",Icons.Default.Info) { go("Справка") }
     }
     Panel {

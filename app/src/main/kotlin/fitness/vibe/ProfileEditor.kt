@@ -9,6 +9,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -37,17 +39,20 @@ fun ProfileEditor(s: State, store: Store, home: () -> Unit, data: () -> Unit) {
     val top = remember { BringIntoViewRequester() }
     LaunchedEffect(page) { focus.clearFocus(); top.bringIntoView() }
     BackHandler(enabled = page > 0) { page-- }
-    Box(Modifier.fillMaxWidth().bringIntoViewRequester(top)) {
+    Box(Modifier.fillMaxWidth().bringIntoViewRequester(top).clip(RoundedCornerShape(26.dp))) {
         if (first) {
             Coast(Modifier.fillMaxWidth().height(145.dp))
-            Column(Modifier.align(Alignment.BottomStart).padding(18.dp)) {
-                Text("Vibe Fitness", fontWeight = FontWeight.Black, fontSize = 30.sp, color = Color.White)
-                Text("Твой персонаж — это ты", color = Color.White)
+            HeroSprite(Modifier.align(Alignment.BottomEnd).padding(end = 10.dp).size(109.dp, 139.dp),
+                female = p.male == false, celebrate = page == 3)
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth(.65f).padding(18.dp)) {
+                Text("Vibe Fitness", fontWeight = FontWeight.Black, fontSize = 26.sp, color = Color.White)
+                Text("Шаг ${page + 1} из 4", color = Color.White)
             }
-        } else Title("Профиль")
+        } else Title("Профиль · ${page + 1}/4")
     }
-    Tag("Шаг ${page + 1} из 4")
-    Meter((page + 1) / 4f)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        repeat(4) { i -> Box(Modifier.weight(1f)) { Meter(if (i <= page) 1f else 0f) } }
+    }
     val exercises = Coach.catalog + s.custom
     val estimate = Progress.recommendLevel(months.toIntOrNull() ?: 0, usual, listOf(7, 30, 90)[recent])
     val start = when (mode) { 1 -> estimate; 2 -> level.toIntOrNull() ?: -1; else -> 0 }
@@ -64,22 +69,28 @@ fun ProfileEditor(s: State, store: Store, home: () -> Unit, data: () -> Unit) {
         else -> true
     }
     Panel {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Sprite(listOf("star", "calendar", "strength", "shield")[page])
+            Heading(listOf(if (first) "Создай персонажа" else "О тебе", "Цель и ритм", "Что есть в зале", "Ограничения")[page])
+        }
         when (page) {
             0 -> {
-                Heading(if (first) "Создай персонажа" else "О тебе")
                 Field("Имя персонажа", p.name) { p = p.copy(name = it.take(35)) }
-                Field("Возраст · от 18 лет", age, true) { age = it }
-                Hint("Пол для оценки выносливости")
+                Hint("Пол")
                 ChipRow(listOf("Не указан", "Мужской", "Женский"), listOf(null, true, false).indexOf(p.male)) {
                     p = p.copy(male = listOf(null, true, false)[it])
                 }
-                Field("Рост, см", height, true) { height = it }
-                Field("Вес, кг", weight, true) { weight = it }
-                Field("Жир, % · необязательно", fat, true) { fat = it }
-                Hint("Проверь значения перед продолжением. Данные хранятся на твоих устройствах.")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f)) { Field("Возраст 18+", age, true) { age = it } }
+                    Box(Modifier.weight(1f)) { Field("Рост, см", height, true) { height = it } }
+                    Box(Modifier.weight(1f)) { Field("Вес, кг", weight, true) { weight = it } }
+                }
+                var extra by remember { mutableStateOf(fat.isNotEmpty()) }
+                if (extra) Field("Жир, % · необязательно", fat, true) { fat = it }
+                else TextButton(onClick = { extra = true }) { Text("+ Процент жира") }
+                Hint("Данные остаются на твоих устройствах.")
             }
             1 -> {
-                Heading("Цель и ритм")
                 ChipRow(Goal.entries.map { it.title }, p.goal.ordinal) { p = p.copy(goal = Goal.entries[it]) }
                 Hint("Занятий в неделю")
                 ChipRow((1..7).map { it.toString() }, p.days - 1) { p = p.copy(days = it + 1) }
@@ -105,11 +116,10 @@ fun ProfileEditor(s: State, store: Store, home: () -> Unit, data: () -> Unit) {
                             "Освоил разные программы", "Долго поддерживаешь форму",
                             "Строго следишь за техникой", "Верхняя точка игрового пути")[start / 10])
                     }
-                    Hint("Первая неделя — калибровка. Стартовый уровень фиксируется и не влияет на рабочий вес.")
+                    Hint("Уровень фиксируется. Вес подберём за первую неделю.")
                 }
             }
             2 -> {
-                Heading("Что есть в зале")
                 Many(Gear.entries, p.gear, { it.title }) { gear ->
                     p = p.copy(gear = gear, preferred = p.preferred?.takeIf { it in gear })
                 }
@@ -128,7 +138,6 @@ fun ProfileEditor(s: State, store: Store, home: () -> Unit, data: () -> Unit) {
                 if (!valid) Hint("Выбери снаряды. Шаг веса оставь пустым или укажи от 0,01 до 100 кг.")
             }
             3 -> {
-                Heading("Ограничения")
                 Hint("Необязательно. При ограничениях тренер снизит объём.")
                 Many(Limit.entries, p.limits, { it.title }) { p = p.copy(limits = it) }
                 if (p.limits.any { it in listOf(Limit.HEART, Limit.BREATH, Limit.INJURY) })

@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -68,7 +69,7 @@ class MainActivity : ComponentActivity() {
                     val s = state
                     if (s == null) Box(contentAlignment = Alignment.Center) {
                         if (error == null) CircularProgressIndicator() else Text(error!!)
-                    } else Vibe(s, store, launch) { launch = null }
+                    } else Art { Vibe(s, store, launch) { launch = null } }
                 }
             }
         }
@@ -116,7 +117,7 @@ class MainActivity : ComponentActivity() {
         withContext(Dispatchers.IO) { refreshWidget(context, s) }
     }
     LaunchedEffect(s.settings.reminders, s.settings.hour) { schedule(context,s.settings) }
-    val stats = remember(s, now / 60000) { Progress.stats(s, now) }
+    val stats = remember(s, now / 60000) { Progress.stats(s, System.currentTimeMillis()) }
     val start: () -> Unit = {
         if (s.away || Coach.plan(s, System.currentTimeMillis()).none { it.phase == Phase.WORK }) {
             route = "Зал"
@@ -141,7 +142,10 @@ class MainActivity : ComponentActivity() {
         }
     }
     val showNav = profile && active == null && summary == null && nav.any { it.first == route }
-    Column(Modifier.safeDrawingPadding().imePadding()) {
+    val background = MaterialTheme.colorScheme.background
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
+        androidx.compose.ui.graphics.lerp(background,Violet,.15f),background,
+        androidx.compose.ui.graphics.lerp(background,Mint,.07f)))).safeDrawingPadding().imePadding()) {
         val key = when {
             privacy -> route
             active != null -> "session" + active.logs.size + (active.restUntil > now)
@@ -150,11 +154,11 @@ class MainActivity : ComponentActivity() {
             else -> route
         }
         key(key) {
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
-                .padding(top = 12.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
+                .padding(top = 12.dp, bottom = if (showNav) 118.dp else 28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error)
                 if (privacy || (!setup && active == null && summary == null && !showNav)) {
-                    TextButton(onClick = back) { Icon(Icons.Default.ArrowBack, null); Text("  Назад") }
+                    TextButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null); Text("  Назад") }
                 }
                 when {
                     privacy -> Privacy()
@@ -175,11 +179,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        if (showNav) NavigationBar(windowInsets = WindowInsets(0)) {
-            nav.forEach { (name, image) ->
-                NavigationBarItem(route == name, { route = name }, icon = { Icon(image,null) }, label = { Text(name) })
-            }
-        }
+        if (showNav) Dock(nav,route) { route = it }
     }
 }
 
@@ -187,65 +187,85 @@ class MainActivity : ComponentActivity() {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("VIBE", fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, fontSize = 25.sp, letterSpacing = (-1).sp)
         Text(" FITNESS", color = accent, fontSize = 19.sp, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, modifier = Modifier.weight(1f))
-        IconButton(onClick = { go("Награды") }) { Icon(Icons.Default.Star, "Награды", tint = accent) }
-        IconButton(onClick = { go("Настройки") }) { Icon(Icons.Default.Settings, "Настройки") }
+        Box(Modifier.size(48.dp).glass(lift = 5.dp).clickable { go("Награды") }
+            .semantics { contentDescription = "Награды" }, contentAlignment = Alignment.Center) { Sprite("trophy",31.dp) }
+        Spacer(Modifier.width(10.dp))
+        GlassButton(Icons.Default.Settings,"Настройки") { go("Настройки") }
     }
-    Box {
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))) {
         Coast(Modifier.matchParentSize())
-        Column(Modifier.fillMaxWidth().padding(20.dp)) {
-            Tag(Progress.title(st.level),Mint)
-            Text(s.profile.name, color = Color.White, fontWeight = FontWeight.Black, fontSize = 33.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(.65f))
-            Spacer(Modifier.height(32.dp))
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("Уровень ${st.level}", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text(if (st.level == 100) "${st.xp} XP" else "${st.within} / ${st.need} XP", color = Color.White, fontWeight = FontWeight.Bold)
+        HeroSprite(Modifier.align(Alignment.BottomEnd).fillMaxWidth(.48f).height(216.dp),female = s.profile.male == false)
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Transparent,
+            .6f to Color.Transparent,1f to Color(0xD9121029))))
+        Column(Modifier.padding(20.dp).fillMaxWidth(.64f)) {
+            Row(Modifier.glass(tint = Color(0xA6231839),lift = 0.dp).padding(horizontal = 11.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Sprite("xp",20.dp)
+                Spacer(Modifier.width(6.dp))
+                Text("Уровень ${st.level}",color = Color.White,fontWeight = FontWeight.Bold,fontSize = 14.sp)
             }
-            Spacer(Modifier.height(9.dp))
-            Meter(st.within / st.need.toFloat(),Mint,Color.White.copy(.24f))
-            if (st.locked > 0) Text("Ржавчина   −${st.locked} XP временно", color = Coral)
+            Spacer(Modifier.height(14.dp))
+            Text(s.profile.name, color = Color.White, fontWeight = FontWeight.Black, fontSize = 31.sp,
+                lineHeight = 34.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Tag(Progress.title(st.level),Mint)
+            Spacer(Modifier.height(65.dp))
+        }
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (st.level == 100) "${st.xp} XP" else "${st.within} / ${st.need} XP",
+                    color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                if (st.locked > 0) Text("   −${st.locked} XP", color = Coral)
+            }
+            Spacer(Modifier.height(8.dp))
+            Meter(st.within / st.need.toFloat(),Mint,Color.White.copy(.28f))
         }
     }
     if (st.warning.isNotBlank()) Hint(st.warning)
     if (s.away) Primary("Завершить перерыв") { resumeGame(store) }
     else Primary("Начать тренировку", click = start)
-    Panel {
-        Row(Modifier.fillMaxWidth().clickable { go("Навыки") }, verticalAlignment = Alignment.CenterVertically) {
-            Heading("Характеристики")
-            Spacer(Modifier.weight(1f)); Icon(Icons.Default.KeyboardArrowRight,"Навыки")
-        }
-        st.skills.forEachIndexed { index, skill ->
-            Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable { go("Навыки") },
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Emblem(index)
-                Text(skill.title, fontWeight = FontWeight.Medium, fontSize = 15.sp)
-                Box(Modifier.weight(1f)) { Meter((skill.score ?: 0) / 100f,listOf(Coral, Mint, Violet)[index]) }
-                Text(skill.score?.toString() ?: "—", fontWeight = FontWeight.Bold)
-            }
-        }
-        if (st.skills.any { it.score == null }) TextButton(onClick = { go("Измерения") }) { Text("Уточнить показатели  →") }
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp),verticalAlignment = Alignment.CenterVertically) {
+        Text("Характеристики",fontWeight = FontWeight.ExtraBold,fontSize = 19.sp,modifier = Modifier.weight(1f))
+        TextButton(onClick = { go("Измерения") }) { Text("+ Замер") }
     }
+    StatTiles(st) { go("Навыки") }
     Effects(st,store)
-    Panel {
-        Link("Восстановление мышц",Icons.Default.Person) { go("Восстановление") }
-        val count = Muscle.entries.count { Coach.recovery(s,it,now).first in 2..3 }
-        Hint(if (count > 0) "Зон после нагрузки · $count" else "Отдых учитывается в следующем плане")
+    val count = Muscle.entries.count { Coach.recovery(s,it,now).first in 2..3 }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surface)
+        .clickable { go("Восстановление") }.padding(15.dp),verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Sprite("heart",42.dp)
+        Column(Modifier.weight(1f)) {
+            Text("Восстановление мышц",fontWeight = FontWeight.Bold)
+            Hint(if (count > 0) "Зон после нагрузки · $count" else "Посмотреть карту тела")
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,null)
     }
     if (st.quests.isNotEmpty()) Panel {
         Heading("Задания")
-        st.quests.forEach { Text(it) }
+        st.quests.forEachIndexed { i, quest ->
+            Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Sprite(listOf("star","calendar","medal")[i],32.dp)
+                Text(quest,fontSize = 14.sp,lineHeight = 19.sp)
+            }
+        }
     }
 }
 @Composable fun Effects(st: Stats, store: Store) {
     st.cards.forEach { card ->
         Panel {
-            Tag(if (card.active) "Эффект активен" else "Рекомендация")
-            Heading(card.title)
+            Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Sprite(if (card.id == "rhythm") "energy" else card.id,44.dp)
+                Column(Modifier.weight(1f)) {
+                    Tag(if (card.active) "Эффект активен" else "Рекомендация")
+                    Text(card.title,fontWeight = FontWeight.Bold,fontSize = 17.sp)
+                }
+                if (card.active) Icon(Icons.Default.Check,null,tint = lagoon)
+            }
             Hint(card.detail)
             if (!card.active) {
                 fun act(value: String) = store.dispatch(Action(Kind.EFFECT,value = card.id,option = value))
                 Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
-                    TextButton(onClick = { act("done") }) { Text("Готово") }
+                    FilledTonalButton(onClick = { act("done") }) { Text("Готово") }
                     TextButton(onClick = { act("later") }) { Text("Позже") }
                     TextButton(onClick = { act("skip") }) { Text("Пропустить") }
                 }

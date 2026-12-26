@@ -17,6 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -74,14 +76,27 @@ private fun Settings.mass(kg: Double) = "${(kg * scale).pretty()} $unit"
     val checks = s.checks.filter { it.at.local().toLocalDate() in first..last }.sortedBy { it.at }
     Panel {
         Tag("${first.label()} — ${last.label("d MMM yyyy")}")
-        Heading("${selected.size} зан.  ·  ${selected.minutes()} мин")
-        val sets = selected.countSets()
-        val delta = sets - previous.countSets()
-        Text("$sets рабочих подходов", color = lagoon, fontWeight = FontWeight.Bold)
-        if (previous.isNotEmpty()) Hint("За предыдущий период · ${previous.size} зан., ${previous.minutes()} мин, " +
-            "${previous.countSets()} подх.  (${if (delta > 0) "+" else ""}$delta сейчас)")
+        Row(Modifier.fillMaxWidth()) {
+            @Composable fun Metric(icon: String, name: String, n: Long, prior: Long) {
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Sprite(icon, 34.dp)
+                    Heading(n.toString())
+                    Hint(name)
+                    if (previous.isNotEmpty()) {
+                        val delta = n - prior
+                        Text(if (delta > 0) "+$delta" else "$delta",
+                            color = if (delta < 0) accent else lagoon, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Metric("calendar", "Занятия", selected.size.toLong(), previous.size.toLong())
+            Metric("energy", "Минуты", selected.minutes(), previous.minutes())
+            Metric("strength", "Подходы", selected.countSets().toLong(), previous.countSets().toLong())
+        }
+        if (previous.isNotEmpty()) Hint("± к прошлому периоду")
+        HorizontalDivider()
         if (selected.isNotEmpty() || checks.isNotEmpty()) Trend(s, selected, checks)
-        else Hint("Здесь появятся тренировки и замеры за выбранный период.")
+        else Hint("За период пока нет записей")
     }
     HistoryCalendar(all, today) { day ->
         from = day.label("ddMMuuuu")
@@ -102,8 +117,25 @@ private fun Settings.mass(kg: Double) = "${(kg * scale).pretty()} $unit"
     val lifts = work.filter { it.kg > 0 }.map { it.exercise }.distinctBy { it.id }
     val moves = work.map { it.exercise.move }.distinct()
     var pick by rememberSaveable(sessions.firstOrNull()?.id, mode) { mutableIntStateOf(0) }
-    ChipRow(listOf("Подходы", "Сон", "Вес тела", "Рабочий вес", "Мастерство", "Уровень",
-        "Сила", "Выносливость", "Гибкость", "Болезненность"), mode) { mode = it }
+    val labels = listOf("Подходы", "Сон", "Вес тела", "Рабочий вес", "Мастерство", "Уровень",
+        "Сила", "Выносливость", "Гибкость", "Болезненность")
+    val icons = listOf("strength","rest","heart","strength","medal","xp","strength","energy","flex","shield")
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Row(Modifier.fillMaxWidth().clickable { menu = true }.heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Sprite(icons[mode], 32.dp)
+            Heading(labels[mode])
+            Spacer(Modifier.weight(1f))
+            Text("▾", color = lagoon)
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            labels.forEachIndexed { index, label ->
+                DropdownMenuItem(text = { Text(label) }, leadingIcon = { Sprite(icons[index], 24.dp) },
+                    onClick = { mode = index; menu = false })
+            }
+        }
+    }
     if (mode == 3) ChipRow(lifts.map { it.name }, pick) { pick = it }
     if (mode == 4) ChipRow(moves.map { it.title }, pick) { pick = it }
     val unit = when (mode) {
@@ -148,8 +180,17 @@ private fun Settings.mass(kg: Double) = "${(kg * scale).pretty()} $unit"
             val x = if (data.size == 1) size.width / 2 else size.width * i / data.lastIndex
             Offset(x, size.height * if (high == low) 0.5f else (0.9f - 0.8f * ((point.second - low) / (high - low)).toFloat()))
         }
+        if (dots.size > 1) {
+            drawPath(Path().apply {
+                moveTo(0f, size.height)
+                dots.forEach { lineTo(it.x, it.y) }
+                lineTo(size.width, size.height)
+                close()
+            }, Brush.verticalGradient(listOf(line.copy(alpha = .30f), Color.Transparent)))
+        }
         dots.zipWithNext().forEach { (a, b) -> drawLine(line, a, b, 3.dp.toPx()) }
         if (dots.size < 36) dots.forEach { drawCircle(line, 3.dp.toPx(), it) }
+        drawCircle(Coral.copy(alpha = .25f), 10.dp.toPx(), dots.last())
         drawCircle(Coral, 5.dp.toPx(), dots.last())
     }
     fun Pair<Long, Double>.label() = "${first.local().toLocalDate().label()} · ${second.pretty()} $unit"
@@ -188,7 +229,6 @@ private fun Settings.mass(kg: Double) = "${(kg * scale).pretty()} $unit"
                 }
             }
         }
-        Hint("Выберите отмеченный день, чтобы открыть его тренировки.")
     }
 }
 
@@ -204,8 +244,8 @@ private fun Settings.mass(kg: Double) = "${(kg * scale).pretty()} $unit"
             }
             Text("+${a.earnedXp} XP  ${if (expanded) "−" else "+"}", color = accent, fontWeight = FontWeight.Bold)
         }
-        Hint(a.work.map { it.exercise.muscle.title }.distinct().joinToString(" · ").ifBlank { "Без рабочих подходов" })
         if (expanded) {
+            Hint(a.work.map { it.exercise.muscle.title }.distinct().joinToString(" · ").ifBlank { "Без рабочих подходов" })
             if (a.stop.isNotEmpty()) Hint(a.stop)
             a.logs.forEach { log ->
                 val item = log.exercise

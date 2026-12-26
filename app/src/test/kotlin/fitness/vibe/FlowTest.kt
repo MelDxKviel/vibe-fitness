@@ -87,8 +87,13 @@ class FlowTest {
         tap("Отчёт для ChatGPT")
         find("Скопировать отчёт для ChatGPT").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("Главная").performClick()
-        store.update { it.copy(settings = it.settings.copy(theme = 2)) }
-        ui.waitUntil(5000) { state().settings.theme == 2 }
+        ui.onNodeWithContentDescription("Настройки").performScrollTo().performClick()
+        tap("Тёмная")
+        ui.waitUntil(10000) {
+            ui.onAllNodesWithText("Тёмная").fetchSemanticsNodes().isNotEmpty() && state().settings.theme == 2
+        }
+        tap("  Назад")
+        find("Начать тренировку")
         screen("06-dark")
         tap("Восстановление мышц")
         find("Спереди").assertIsDisplayed()

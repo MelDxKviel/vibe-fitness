@@ -23,6 +23,9 @@ try {
     if ($LASTEXITCODE) { throw 'Android verification failed' }
     if ($Release) {
         $out = New-Item -ItemType Directory -Force -Path 'dist'
+        $screens = New-Item -ItemType Directory -Force -Path 'dist/screens'
+        Copy-Item -Path 'app/build/screens/*.png','wear/build/screens/*.png' -Destination $screens.FullName -Force
+        Copy-Item -LiteralPath 'docs/preview.html' -Destination $out.FullName -Force
         $identity = $null
         foreach ($target in 'app','wear') {
             $apk = "$target/build/outputs/apk/release/$target-release.apk"

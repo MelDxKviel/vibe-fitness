@@ -18,7 +18,10 @@ fun Gym(s: State, store: Store, now: Long, start: () -> Unit) {
     val plan = remember(s, now / 60_000) { Coach.plan(s, now) }
     val tasks = plan.filter { it.phase == Phase.WORK }.groupBy { it.exercise }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    Title("Тренировка")
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Sprite(listOf("energy", "calendar", "strength")[tab], 42.dp)
+        Title("Тренировка")
+    }
     ChipRow(listOf("Сегодня", "Мой план", "Каталог"), tab) { tab = it }
     when (tab) {
         0 -> {
@@ -52,7 +55,7 @@ fun Gym(s: State, store: Store, now: Long, start: () -> Unit) {
         }
         1 -> Panel {
             Heading("Мои упражнения")
-            Hint("Пустой список включает автоподбор. Тренер учитывает время, ограничения и восстановление даже в своём плане.")
+            Hint(if (s.template.isEmpty()) "Сейчас работает автоподбор." else "Тренер учтёт ограничения и восстановление.")
             if (s.template.isEmpty() && tasks.isNotEmpty()) {
                 OutlinedButton(onClick = { store.update { it.copy(template = tasks.keys.map(Exercise::id)) } }) {
                     Text("Взять за основу план тренера")
@@ -101,7 +104,7 @@ fun Gym(s: State, store: Store, now: Long, start: () -> Unit) {
             if (creating) CustomExercise(store) { creating = false }
             else OutlinedButton(onClick = { creating = true }) { Text("+ Своё упражнение") }
             ChipRow(listOf("Все") + Move.entries.map { it.title }, move) { move = it }
-            Hint("Нажми на упражнение, чтобы посмотреть технику или добавить его в свой план.")
+            Hint("Открой упражнение для просмотра техники.")
             for (e in all.filter { move == 0 || it.move.ordinal + 1 == move }.sortedByDescending { it in s.custom }) {
                 val allowed = Coach.allowed(s.profile, e)
                 val included = e.id in s.template
@@ -153,6 +156,8 @@ private fun Readiness(s: State, store: Store, now: Long) {
     var editing by rememberSaveable { mutableStateOf(false) }
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Sprite(if (check.tired) "rest" else "heart")
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text("${s.profile.minutes} мин · ${s.profile.goal.title}", fontWeight = FontWeight.Bold)
                 Hint(listOfNotNull(check.sleep?.let { "Сон ${it.pretty()} ч" }, if (check.tired) "Усталость" else null,

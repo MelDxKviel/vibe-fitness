@@ -18,7 +18,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +46,51 @@ private val Pink = Color(0xFFFF78A3)
 private val Dusk = Color(0xFF2E2542)
 private val Ink = Color(0xFF130F22)
 private val Muted = Color(0xFFCABDDC)
+
+private enum class Emblem { CROWN, HEART, CUP, BOLT }
+
+@Composable private fun SymbolArt(icon: Emblem, side: Int = 24) {
+    Canvas(Modifier.size(side.dp)) {
+        val factor = size.width / 24f
+        val color = when (icon) {
+            Emblem.HEART -> Pink
+            Emblem.BOLT -> Mint
+            else -> Color(0xFFFFC371)
+        }
+        drawCircle(Brush.radialGradient(listOf(color.copy(alpha = .24f), Color.Transparent)))
+        val path = Path().apply {
+            when (icon) {
+                Emblem.CROWN -> {
+                    moveTo(5f, 16f); lineTo(2f, 6f); lineTo(8f, 10f)
+                    lineTo(12f, 3f); lineTo(16f, 10f); lineTo(22f, 6f)
+                    lineTo(19f, 16f); close()
+                    moveTo(6f, 20f); lineTo(18f, 20f)
+                }
+                Emblem.HEART -> {
+                    moveTo(12f, 21f)
+                    cubicTo(-8f, 8f, 7f, -2f, 12f, 7f)
+                    cubicTo(17f, -2f, 32f, 8f, 12f, 21f)
+                    close()
+                }
+                Emblem.CUP -> {
+                    moveTo(6f, 4f); lineTo(18f, 4f)
+                    cubicTo(18f, 19f, 6f, 19f, 6f, 4f)
+                    moveTo(6f, 6f); lineTo(2f, 6f); quadraticTo(2f, 12f, 8f, 12f)
+                    moveTo(18f, 6f); lineTo(22f, 6f); quadraticTo(22f, 12f, 16f, 12f)
+                    moveTo(12f, 15f); lineTo(12f, 21f); moveTo(7f, 21f); lineTo(17f, 21f)
+                }
+                Emblem.BOLT -> {
+                    moveTo(14f, 2f); lineTo(4f, 14f); lineTo(11f, 14f)
+                    lineTo(10f, 22f); lineTo(20f, 10f); lineTo(13f, 10f); close()
+                }
+            }
+        }
+        withTransform({ scale(factor, factor, Offset.Zero) }) {
+            drawPath(path, Brush.verticalGradient(listOf(Color.White, color), 2f, 12f),
+                style = Stroke(width = 2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
+}
 
 class WatchActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -77,7 +127,11 @@ class WatchActivity : ComponentActivity() {
 ) {
     val background = if (color == Pink) Brush.horizontalGradient(listOf(Color(0xFFFFA06F), Pink))
         else Brush.horizontalGradient(listOf(color, color))
-    Box(modifier.heightIn(min = 46.dp).clip(CircleShape).background(background).clickable(onClick = click)
+    Box(modifier.heightIn(min = 48.dp).shadow(5.dp, CircleShape).clip(CircleShape)
+        .background(background)
+        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = .15f), Color.Transparent, Color.Black.copy(alpha = .08f))))
+        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = .32f), Color.White.copy(alpha = .04f))), CircleShape)
+        .clickable(onClick = click)
         .padding(horizontal = 7.dp, vertical = 5.dp), contentAlignment = Alignment.Center) {
         Label(title, 14, if (color == Dusk) Color.White else Ink, true)
     }
@@ -108,6 +162,7 @@ class WatchActivity : ComponentActivity() {
             Touch("Обновить") { store.sync() }
         }
         s.profile.name.isBlank() -> ScrollBody {
+            SymbolArt(Emblem.BOLT, 32)
             Label("Vibe Fitness", 17, Pink, true)
             Label("Создай профиль на телефоне и включи Bluetooth", 13)
             Touch("Подключить", Mint) { store.sync() }
@@ -129,7 +184,8 @@ class WatchActivity : ComponentActivity() {
     val progress = remember(result.id) { Animatable(if (s.settings.motion) 0f else 1f) }
     LaunchedEffect(result.id) { if (s.settings.motion) progress.animateTo(1f, tween(650)) }
     ScrollBody {
-        Label("Занятие завершено", 13, Mint)
+        SymbolArt(Emblem.CUP, 28)
+        Label("Занятие завершено", 12, Mint, true)
         Label("+${(result.earnedXp * progress.value).roundToInt()} XP", 28, Color.White, true)
         Label("Уровень ${stats.level} · ${clock(result.duration(result.ended))}", 12, Muted)
         Touch("Готово", Pink, click = close)
@@ -157,8 +213,11 @@ class WatchActivity : ComponentActivity() {
     val stats = remember(s, now) { Progress.stats(s, now) }
     val canStart = remember(s, now) { !s.away && Coach.plan(s, now).any { it.phase == Phase.WORK } }
     ScrollBody {
-        Label("VIBE  /  FITNESS", 11, Pink, true)
-        Label("Уровень ${stats.level}", 20, Color.White, true)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SymbolArt(Emblem.CROWN, 30)
+            Label("${stats.level}", 32, Color.White, true)
+            Label("УР.", 11, Pink, true)
+        }
         Box(Modifier.fillMaxWidth(.7f).height(5.dp).clip(CircleShape).background(Dusk)) {
             val pct = if (stats.level == 100) 1f else stats.within.toFloat() / stats.need.coerceAtLeast(1)
             Box(Modifier.fillMaxWidth(pct.coerceIn(0f, 1f)).fillMaxHeight().background(Mint))
@@ -168,6 +227,7 @@ class WatchActivity : ComponentActivity() {
         else Label(if (s.away) "На паузе · вернись в приложении" else "План недоступен. Проверь ограничения на телефоне.", 13, Pink)
         for (card in stats.cards) {
             Spacer(Modifier.height(6.dp))
+            SymbolArt(if (card.active) Emblem.BOLT else Emblem.HEART)
             Label(card.title, 15, if (card.active) Mint else Pink, true)
             Label(card.detail, 12, Muted)
             if (!card.active) {
@@ -261,7 +321,8 @@ private fun clock(seconds: Long) = String.format(Locale.ROOT, "%02d:%02d", secon
                         else -> "Завершить занятие и сохранить результат?"
                     }, 14)
                     Touch(if (pain) "Исключить" else "Завершить", Pink) {
-                        send(Action(when (menu) { "pain" -> Kind.PAIN; "alert" -> Kind.ALERT; else -> Kind.FINISH }))
+                        send(Action(when (menu) { "pain" -> Kind.PAIN; "alert" -> Kind.ALERT; else -> Kind.FINISH },
+                            value = if (pain && (a.pausedAt != 0L || a.restUntil > now)) "previous" else ""))
                     }
                     Touch("Назад") { menu = "" }
                 }
@@ -281,13 +342,20 @@ private fun clock(seconds: Long) = String.format(Locale.ROOT, "%02d:%02d", secon
                             send(Action(Kind.DONE, kg = kg, reps = reps, rir = rir.takeIf { it >= 0 }, goodForm = good))
                         }
                     }
-                    if (pulse.granted) Label("♥  " + (pulse.value?.toString() ?: "—"), 12, Pink, true)
+                    if (pulse.granted) Row(verticalAlignment = Alignment.CenterVertically) {
+                        SymbolArt(Emblem.HEART, 18)
+                        Label(pulse.value?.toString() ?: "—", 13, Pink, true)
+                    }
+                    val compact = LocalConfiguration.current.screenWidthDp < 182
+                    val canSwap = !paused && !resting && current.phase == Phase.WORK
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (!paused && !resting && current.phase == Phase.WORK)
+                        if (canSwap && !compact)
                             Touch("⇄", Dusk, Modifier.weight(1f)) { menu = "swap" }
-                        if (!paused && !resting) Touch("Боль", Dusk, Modifier.weight(1f)) { menu = "pain" }
+                        if (!paused && !resting || a.logs.lastOrNull()?.work == true)
+                            Touch("Боль", Dusk, Modifier.weight(1f)) { menu = "pain" }
                         Touch("Стоп", Pink, Modifier.weight(1f)) { menu = "alert" }
                     }
+                    if (canSwap && compact) Touch("⇄ Заменить") { menu = "swap" }
                     if (!paused && !resting) {
                         if (e.timed) {
                             val seconds = (end - a.duration(now)).coerceAtLeast(0)
@@ -322,9 +390,9 @@ private fun clock(seconds: Long) = String.format(Locale.ROOT, "%02d:%02d", secon
 
 @Composable private fun Stepper(title: String, change: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Touch("−", Dusk, Modifier.width(46.dp)) { change(-1) }
+        Touch("−", Dusk, Modifier.width(48.dp)) { change(-1) }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Label(title, 13) }
-        Touch("+", Dusk, Modifier.width(46.dp)) { change(1) }
+        Touch("+", Dusk, Modifier.width(48.dp)) { change(1) }
     }
 }
 

@@ -39,25 +39,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.drawscope.Stroke
 
-@Composable fun Emblem(index: Int) {
-    val c = listOf(Coral,Mint,Violet)[index%3]
-    Canvas(Modifier.size(35.dp).clip(CircleShape).background(Night)) {
-        scale(size.width/36f,size.height/36f,Offset.Zero) {
-            fun line(x: Int,y: Int,u: Int,v: Int, w: Float = 2.4f) =
-                drawLine(c,Offset(x.toFloat(),y.toFloat()),Offset(u.toFloat(),v.toFloat()),w,StrokeCap.Round)
-            when (index%3) {
-                0 -> rotate(-32f,Offset(18f,18f)) {
-                    line(6,18,30,18); line(10,12,10,24,4f); line(26,12,26,24,4f)
-                }
-                1 -> { line(6,19,12,19);line(12,19,16,10);line(16,10,20,26);line(20,26,24,16);line(24,16,29,16) }
-                else -> {
-                    drawCircle(c,3f,Offset(18f,10f));line(8,13,16,17);line(16,17,28,12)
-                    line(16,17,19,22);line(19,22,10,27);line(19,22,27,27)
-                }
-            }
-        }
-    }
-}
+@Composable fun Emblem(index: Int) = Sprite(listOf("strength","energy","flex")[index % 3],44.dp)
 
 @Composable fun Skills(s: State, store: Store, stats: Stats, go: (String) -> Unit) {
     Title("Навыки")
@@ -71,18 +53,17 @@ import androidx.compose.ui.graphics.drawscope.Stroke
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Emblem(index); Heading(skill.title + "   " + (skill.score ?: "—"))
                 }
-                Hint(skill.detail)
+                var show by remember { mutableStateOf(false) }
+                TextButton(onClick = { show = !show }) { Text(if (show) "Свернуть" else "Как считается") }
+                if (show) Hint(skill.detail)
                 val color = listOf(Coral, Mint, Violet)[index]
                 Meter((skill.score ?: 0)/100f,color)
                 stats.perks.filter { it.skill == skill.title }.forEach { perk ->
                     val open = perk.score >= perk.required
                     val confirmed = perk.id in s.confirmed
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.size(40.dp).clip(CircleShape).background(if (open || confirmed) color else ink.copy(.08f)),
-                            contentAlignment = Alignment.Center) {
-                            Icon(if (confirmed) Icons.Default.Check else if (open) Icons.Default.Star else Icons.Default.Lock,
-                                null,tint = if (open || confirmed) Night else ink)
-                        }
+                        Sprite(if (confirmed) "medal" else if (!open) "lock" else
+                            listOf("bag","shoe","flex")[index],40.dp)
                         Column {
                             Text(perk.title,fontWeight = FontWeight.Bold)
                             Hint(when {
@@ -114,7 +95,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
     Heading("Достижения  ${st.badges.count { it.unlocked }}/${st.badges.size}")
     st.badges.forEachIndexed { i,b -> Panel {
         Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (b.unlocked) Emblem(i) else Icon(Icons.Default.Lock,null)
+            Sprite(if (b.unlocked) listOf("shoe","medal","star","energy","xp","trophy")[i] else "lock",46.dp)
             Column { Text(b.title,fontWeight = FontWeight.Bold); Hint(b.detail) }
         }
     } }
@@ -122,8 +103,23 @@ import androidx.compose.ui.graphics.drawscope.Stroke
         Heading("Лучший уровень · ${st.peak}")
         Text("Активный опыт  ·  ${st.xp} XP")
         Hint("Следующая ступень · ${if (st.level == 100) "максимум" else "${st.need - st.within} XP"}")
-        s.history.sortedByDescending { it.ended }.take(12).forEach {
-            Text("${Instant.ofEpochMilli(it.ended).atZone(ZoneId.systemDefault()).toLocalDate()}   +${it.earnedXp} XP")
+        var previous = s.profile.startLevel
+        val levels = s.history.sortedBy { it.ended }.mapNotNull { session ->
+            val next = session.levelAfter ?: return@mapNotNull null
+            val label = if (next != previous) "${Instant.ofEpochMilli(session.ended).atZone(ZoneId.systemDefault()).toLocalDate()}   ·   $previous → $next" else null
+            previous = next
+            label
+        }
+        if (levels.isNotEmpty()) Heading("История уровней")
+        levels.asReversed().forEach { Text(it) }
+    }
+    val best = s.history.flatMap { it.work }.filter { it.goodForm && it.kg > 0 }
+        .groupBy { it.exercise.id }.values.map { it.maxBy { log -> log.kg } }
+    if (best.isNotEmpty()) Panel {
+        Heading("Личные рекорды")
+        best.forEach {
+            val mass = if (s.settings.pounds) "${(it.kg*2.20462262).pretty()} фунт." else "${it.kg.pretty()} кг"
+            Text("${it.exercise.name} · $mass" + if (it.exercise.perHand) " на руку" else "")
         }
     }
     if (s.effects.isNotEmpty()) Panel {
