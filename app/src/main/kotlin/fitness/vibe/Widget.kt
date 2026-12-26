@@ -14,7 +14,7 @@ private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPD
 private const val CHANNEL = "daily"
 private const val ID = 731
 
-private fun Context.openVibe(gym: Boolean) = PendingIntent.getActivity(this, if (gym) 1 else 0,
+internal fun Context.openVibe(gym: Boolean) = PendingIntent.getActivity(this, if (gym) 1 else 0,
     Intent(this, MainActivity::class.java).putExtra("gym", gym).putExtra("home", !gym), FLAGS)
 
 private fun BroadcastReceiver.load(c: Context, use: (State) -> Unit) {
@@ -67,6 +67,9 @@ fun schedule(context: Context, settings: Settings) {
 
 class Reminder : BroadcastReceiver() {
     override fun onReceive(c: Context, intent: Intent) = load(c) { s ->
+        if (intent.action != CHANNEL) android.os.Handler(c.mainLooper).post {
+            (c.applicationContext as PhoneApp).refreshAlerts()
+        }
         schedule(c, s.settings)
         refreshWidget(c, s)
         if (intent.action != CHANNEL || !s.settings.reminders || s.away || s.active != null ||
