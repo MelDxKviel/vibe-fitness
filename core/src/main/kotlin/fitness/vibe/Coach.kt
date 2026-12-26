@@ -303,7 +303,8 @@ object Coach {
             val cue = if (warm) "Начни спокойно. Мягко разомни зоны ($zones) и повтори движения плана без отягощения."
                 else "Плавно снижай темп. Расслабь нагруженные мышцы ($zones), дыши спокойно."
             val task = e.copy(id = (if (warm) "warm_" else "cool_") + e.id,
-                name = if (warm) "Разминка" else "Заминка", cue = cue, timed = true, step = 0.0, perHand = false)
+                name = if (warm) "Разминка" else "Заминка", cue = cue, timed = true, step = 0.0, perHand = false,
+                exampleId = null)
             return Slot(task, bookend, rest = 0, phase = if (warm) Phase.WARMUP else Phase.COOL, note = cue)
         }
         return listOf(transition(slots.first().exercise, true)) + slots + transition(slots.last().exercise, false)

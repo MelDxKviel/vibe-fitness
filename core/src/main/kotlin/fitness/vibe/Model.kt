@@ -32,7 +32,8 @@ enum class Side { PHONE, WATCH }
 @Serializable data class Exercise(
     val id: String, val name: String, val move: Move, val muscle: Muscle, val gear: Gear,
     val cue: String, val step: Double = 0.0, val timed: Boolean = false,
-    val extra: Set<Gear> = emptySet(), val perHand: Boolean = false
+    val extra: Set<Gear> = emptySet(), val perHand: Boolean = false,
+    val exampleId: String? = null
 )
 @Serializable data class Profile(
     val name: String = "", val age: Int = 30, val male: Boolean? = null, val height: Int = 175,
