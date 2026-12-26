@@ -49,7 +49,7 @@ enum class Side { PHONE, WATCH }
     val mobility: Map<Muscle, Int> = emptyMap(), val weight: Double? = null,
     val steps: Long? = null, val distanceKm: Double? = null, val calories: Double? = null,
     val fat: Double? = null, val workouts: Int? = null, val stages: String = "",
-    val source: String = "Вручную", val cardioSeconds: Int? = null
+    val source: String = "Вручную", val cardioSeconds: Int? = null, val daily: Boolean = false
 )
 @Serializable data class Slot(
     val exercise: Exercise, val reps: Int, val kg: Double = 0.0, val rest: Int = 60,
@@ -87,10 +87,17 @@ enum class Side { PHONE, WATCH }
     val custom: List<Exercise> = emptyList(), val template: List<String> = emptyList(),
     val effects: List<Effect> = emptyList(), val confirmed: Set<String> = emptySet(),
     val breaks: List<Break> = emptyList(), val settings: Settings = Settings(), val version: Int = 1,
-    val revision: Long = 0, val epoch: String = "", val deleted: Set<String> = emptySet()
+    val revision: Long = 0, val epoch: String = "", val deleted: Set<String> = emptySet(),
+    val look: Look = Look()
 ) {
     val away get() = breaks.lastOrNull()?.end == 0L
-    fun check(now: Long) = checks.lastOrNull { now - it.at in 0..86400000L } ?: CheckIn()
+    fun check(now: Long): CheckIn {
+        val recent = checks.lastOrNull { now - it.at in 0..86400000L } ?: return CheckIn()
+        if (!recent.daily) return recent
+        // A quick tap changes only fatigue. Never turn yesterday's measurements into new entries.
+        val measured = checks.lastOrNull { !it.daily && now - it.at in 0..86400000L }
+        return recent.copy(sleep = measured?.sleep, sore = measured?.sore.orEmpty())
+    }
 }
 enum class Kind { START, DONE, SKIP, SKIP_EXERCISE, SWAP, REST_END, PAUSE, FINISH, PAIN, ALERT, EFFECT }
 @Serializable data class Action(

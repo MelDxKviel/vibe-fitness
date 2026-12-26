@@ -232,9 +232,10 @@ object Progress {
             if (session.work.any { it.exercise.move !in setOf(Move.CARDIO, Move.MOBILITY) })
                 suggest("meal", session.ended, 6, "Белковая поддержка", "Если пора поесть, включите в приём пищи привычный источник белка")
         }
-        checks.lastOrNull()?.let {
-            if (it.tired || (it.sleep ?: 8.0) < 7)
-                suggest("rest", it.at, 24, "Полноценный отдых", "При усталости выделите время на отдых")
+        val fatigue = checks.lastOrNull()?.takeIf { it.tired }?.at
+        val shortSleep = checks.lastOrNull { !it.daily }?.takeIf { (it.sleep ?: 8.0) < 7 }?.at
+        listOfNotNull(fatigue, shortSleep).maxOrNull()?.let { at ->
+            suggest("rest", at, 24, "Полноценный отдых", "При усталости выделите время на отдых")
         }
         if (records.filter { now - it.ended < 7 * DAY }.distinctBy { it.date() }.size >= 2)
             add(CardInfo("rhythm", "В ритме", "Два тренировочных дня за последние семь дней", true))

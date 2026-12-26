@@ -10,6 +10,7 @@ fun validateBackup(text: String): State {
     require(p.age in 18..120 && p.days in 1..7 && p.minutes in 15..180 && p.weight in 20.0..500.0)
     require(p.startLevel in 0..100 && p.steps.values.all { it in 0.01..100.0 })
     require(s.settings.hour in 0..23 && s.settings.theme in 0..2)
+    require(s.look.outfit in -1..2 && s.look.scene in -1..3)
     require(s.custom.all { it.step in 0.0..100.0 && it.name.isNotBlank() })
     val sessions = s.history + listOfNotNull(s.active)
     require(sessions.distinctBy { it.id }.size == sessions.size)
