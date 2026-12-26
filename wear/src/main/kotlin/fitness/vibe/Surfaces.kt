@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import androidx.core.content.edit
 import androidx.wear.protolayout.ActionBuilders
 import androidx.wear.protolayout.ColorBuilders.argb
 import androidx.wear.protolayout.DimensionBuilders.dp
@@ -40,9 +41,12 @@ class WatchApp : Application() {
                 Glance(stats.level, stats.within, stats.need, state.active != null)
             }.distinctUntilChanged().collect { g ->
                 if (g == glance()) return@collect
-                getSharedPreferences("surface", MODE_PRIVATE).edit().putInt("level", g.level)
-                    .putInt("points", g.points).putInt("need", g.need)
-                    .putBoolean("ongoing", g.ongoing).apply()
+                getSharedPreferences("surface", MODE_PRIVATE).edit {
+                    putInt("level", g.level)
+                    putInt("points", g.points)
+                    putInt("need", g.need)
+                    putBoolean("ongoing", g.ongoing)
+                }
                 runCatching { TileService.getUpdater(this@WatchApp).requestUpdate(VibeTile::class.java) }
                 runCatching {
                     ComplicationDataSourceUpdateRequester.create(this@WatchApp,

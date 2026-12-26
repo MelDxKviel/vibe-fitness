@@ -52,7 +52,7 @@ private val Pink = Color(0xFFFF78A3)
 private val Dusk = Color(0xFF2E2542)
 private val Ink = Color(0xFF130F22)
 private val Muted = Color(0xFFCABDDC)
-private val Motion = compositionLocalOf { true }
+private val LocalMotion = compositionLocalOf { true }
 private val Gold = Color(0xFFFFCC80)
 
 private enum class Emblem { CROWN, HEART, CUP, BOLT }
@@ -114,7 +114,7 @@ class WatchActivity : ComponentActivity() {
                         Color(0xFF130D21), Color.Black)
                 )), contentAlignment = Alignment.Center) {
                     if (data == null) Label(error ?: "Vibe Fitness", 15, Pink)
-                    else CompositionLocalProvider(Motion provides data!!.settings.motion) {
+                    else CompositionLocalProvider(LocalMotion provides data!!.settings.motion) {
                         WatchScreen(data!!, store, pending, error)
                     }
                 }
@@ -138,7 +138,7 @@ class WatchActivity : ComponentActivity() {
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale = if (Motion.current && pressed) .965f else 1f
+    val scale = if (LocalMotion.current && pressed) .965f else 1f
     val glow = if (color == Dusk) Color.Black else color
     val background = if (color == Pink) Brush.horizontalGradient(listOf(Color(0xFFFFB473),Color(0xFFFF8968),Color(0xFFFF7690)))
         else Brush.horizontalGradient(listOf(color, color))
@@ -277,7 +277,7 @@ class WatchActivity : ComponentActivity() {
     val path = remember(s, now) { journey(s, now) }
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
-    val motion = Motion.current
+    val motion = LocalMotion.current
     var expanded by rememberSaveable { mutableStateOf(false) }
     var headingY by remember { mutableIntStateOf(0) }
     FeatureBody(scroll = scroll) {
