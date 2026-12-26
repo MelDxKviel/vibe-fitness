@@ -42,6 +42,60 @@ class MergeTest {
         assertEquals(listOf(watch.id, a.id), result.history.map { it.id })
     }
 
+    @Test fun bothOfflineResultsAndRecoveryConvergeWithoutDuplicateXp() {
+        val slot = Slot(Coach.catalog.first(), 8)
+        val phoneResult = Session(2, listOf(slot), ended = 20, logs = listOf(Log(slot, 19)), earnedXp = 125)
+        val watchResult = watch.copy(plan = listOf(slot), ended = 30, rev = 3,
+            logs = listOf(Log(slot, 29)), earnedXp = 300)
+        val hydration = Effect("water", 32, "done")
+        val a = phone.copy(history = listOf(phoneResult), effects = listOf(hydration))
+        val b = State(history = listOf(watchResult), effects = listOf(hydration, Effect("meal", 34, "done")))
+        val result = mergeReplica(a, b, Side.PHONE, 0)
+        val onWatch = mergeReplica(b, a, Side.WATCH, 0)
+        assertEquals(result.history, onWatch.history)
+        assertEquals(listOf(300, 125), result.history.map { it.earnedXp })
+        assertEquals(2, onWatch.effects.size)
+        assertEquals(310, Progress.stats(result, 40).xp)
+        assertEquals(Progress.stats(result, 40), Progress.stats(onWatch, 40))
+        assertEquals(result, mergeReplica(result, onWatch, Side.PHONE, 0))
+        assertEquals(onWatch, mergeReplica(onWatch, result, Side.WATCH, a.revision))
+    }
+
+    @Test fun archivedCorrectionsAndXpSurviveConflictingWatchCopies() {
+        val slot = Slot(Coach.catalog.first(), 8)
+        val recorded = watch.copy(plan = listOf(slot), ended = 20, rev = 3,
+            logs = listOf(Log(slot, 19)), earnedXp = 250, levelAfter = 1)
+        val corrected = recorded.copy(logs = listOf(recorded.logs.single().copy(reps = 10)), rev = 4)
+        val archive = phone.copy(history = listOf(corrected))
+        val replay = State(history = listOf(recorded.copy(rev = 5, earnedXp = 300)))
+        assertEquals(archive, mergeReplica(archive, replay, Side.PHONE, 0))
+        val onWatch = mergeReplica(replay, archive, Side.WATCH, 0)
+        assertEquals(corrected, onWatch.history.single())
+        assertEquals(250, Progress.stats(onWatch, 25).xp)
+        val deleted = archive.copy(history = emptyList(), deleted = setOf(recorded.id), revision = 3)
+        val afterDeletion = mergeReplica(onWatch, deleted, Side.WATCH, archive.revision)
+        assertEquals(0, Progress.stats(afterDeletion, 25).xp)
+        assertEquals(afterDeletion, mergeReplica(afterDeletion, archive, Side.WATCH, deleted.revision))
+        assertEquals(deleted, mergeReplica(deleted, replay, Side.PHONE, 0))
+    }
+
+    @Test fun concurrentWorkoutsDeferFavouritesUntilTheirEditsCanBeAcknowledged() {
+        val own = phone.copy(active = Session(2, emptyList()))
+        val one = PreferenceEdit(uid(), "a", favorite = "b")
+        val two = PreferenceEdit(uid(), "b", favorite = "c")
+        val pain = PreferenceEdit(uid(), "squat", banned = Move.SQUAT)
+        val older = watch.copy(rev = 2, preferences = listOf(one))
+        val latest = watch.copy(rev = 4, preferences = listOf(one, two, pain))
+        val partial = mergeReplica(own, State(active = latest), Side.PHONE, 0)
+        assertEquals(own.active, partial.active)
+        assertTrue(Move.SQUAT in partial.profile.banned)
+        assertEquals(partial, mergeReplica(partial, State(active = older), Side.PHONE, 0))
+        val finished = State(history = listOf(latest.copy(ended = 25, rev = 5)))
+        val merged = mergeReplica(partial, finished, Side.PHONE, 0)
+        assertEquals(setOf("c"), merged.profile.favorites)
+        assertEquals(merged, mergeReplica(merged, State(active = older), Side.PHONE, 0))
+    }
+
     @Test fun deletesAndResetDominateStalePackets() {
         val old = State(history = listOf(watch.copy(ended = 2)), revision = 1)
         val deleted = phone.copy(deleted = setOf(watch.id))

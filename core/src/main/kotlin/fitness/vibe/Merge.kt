@@ -27,14 +27,15 @@ fun mergeReplica(local: State, incoming: State, side: Side, knownPhoneRev: Long)
     if (watch && incoming.revision < knownPhoneRev) return local
     if (incoming.epoch != local.epoch) return if (watch) incoming else local
     val phone = if (watch) incoming else local
+    val replica = if (watch) local else incoming
     val deleted = phone.deleted
-    val history = local.history.associateBy { it.id }.toMutableMap()
-    for (session in incoming.history) {
-        if (session.ended == 0L || (!watch && session.owner != Side.WATCH)) continue
-        val old = history[session.id]
-        if (old == null || session.rev > old.rev || (watch && session.rev == old.rev)) {
-            history[session.id] = session
-        }
+    // Only the phone edits archived logs. A watch can add offline results, but
+    // cannot replace an archived correction, even by echoing a higher revision.
+    val history = phone.history.filter { it.ended > 0L }.associateBy { it.id }.toMutableMap()
+    for (session in replica.history) {
+        if (session.ended <= 0L || session.id in history || (!watch && session.owner != Side.WATCH)) continue
+        if (phone.active?.owner == Side.PHONE && phone.active.id == session.id) continue
+        history[session.id] = session
     }
     history.keys.removeAll(deleted)
     fun Session.open() = id !in history && id !in deleted && ended == 0L
@@ -49,22 +50,26 @@ fun mergeReplica(local: State, incoming: State, side: Side, knownPhoneRev: Long)
     }
     // Keep device-local edits until the phone has seen that specific operation.
     // A later manual profile edit on the phone must be able to clear the restriction.
-    val replica = if (watch) local else incoming
     val phoneSessions = (phone.history + listOfNotNull(phone.active)).associateBy { it.id }
     val edits = (replica.history + listOfNotNull(replica.active))
         .filter { it.owner == Side.WATCH && it.id !in deleted }
         .flatMap { session ->
             val known = phoneSessions[session.id]
-            if (known != null && known.rev >= session.rev) emptyList()
-            else session.preferences.filter { edit ->
-                known?.preferences?.none { it.id == edit.id } != false
+            if (known != null && (known.owner != Side.WATCH || known.ended > 0L || known.rev >= session.rev))
+                return@flatMap emptyList()
+            // While two devices lead independent sessions the phone cannot
+            // remember the hidden session's edit IDs. Defer favourites until
+            // its snapshot is retained, but honour safety restrictions now.
+            val retained = watch || session.id == active?.id || session.id in history
+            session.preferences.filter { edit ->
+                (retained || edit.favorite == null) && known?.preferences?.none { it.id == edit.id } != false
             }
         }
     return phone.copy(
         profile = edits.fold(phone.profile) { profile, edit -> edit.applyTo(profile) },
         revision = local.revision,
         history = history.values.sortedWith(compareBy({ it.started }, { it.id })),
-        effects = (local.effects + incoming.effects).distinctBy { it.key }
+        effects = (phone.effects + replica.effects).distinctBy { it.key }
             .sortedWith(compareBy({ it.at }, { it.key })),
         active = active
     )
