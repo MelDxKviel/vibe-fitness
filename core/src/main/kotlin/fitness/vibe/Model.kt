@@ -68,7 +68,8 @@ enum class Side { PHONE, WATCH }
     val id: String = uid(), val rev: Long = 1, val logs: List<Log> = emptyList(),
     val restUntil: Long = 0, val pausedAt: Long = 0, val pausedMs: Long = 0,
     val ended: Long = 0, val stop: String = "", val earnedXp: Int = 0, val balanceVersion: Int = 1,
-    val check: CheckIn = CheckIn(), val excluded: Set<String> = emptySet()
+    val check: CheckIn = CheckIn(), val excluded: Set<String> = emptySet(),
+    val preferences: List<PreferenceEdit> = emptyList()
 ) {
     val current get() = plan.getOrNull(logs.size)
     val work get() = logs.filter { it.work }

@@ -3,6 +3,15 @@ package fitness.vibe
 import kotlinx.serialization.Serializable
 
 @Serializable
+data class PreferenceEdit(val id: String, val previous: String, val favorite: String? = null, val banned: Move? = null) {
+    fun applyTo(p: Profile): Profile = when {
+        favorite != null -> p.copy(favorites = p.favorites - previous + favorite)
+        banned != null -> p.copy(blocked = p.blocked + previous, banned = p.banned + banned)
+        else -> p.copy(blocked = p.blocked + previous)
+    }
+}
+
+@Serializable
 data class Command(val sessionId: String, val expectedRev: Long, val action: Action) {
     fun appliesTo(state: State, side: Side): Boolean {
         val s = state.active ?: return false
@@ -38,24 +47,21 @@ fun mergeReplica(local: State, incoming: State, side: Side, knownPhoneRev: Long)
         candidate.rev > current.rev -> candidate
         else -> current
     }
-    // Keep device-local pain exclusions until the phone has seen that specific log.
+    // Keep device-local edits until the phone has seen that specific operation.
     // A later manual profile edit on the phone must be able to clear the restriction.
     val replica = if (watch) local else incoming
     val phoneSessions = (phone.history + listOfNotNull(phone.active)).associateBy { it.id }
-    val pain = (replica.history + listOfNotNull(replica.active))
+    val edits = (replica.history + listOfNotNull(replica.active))
         .filter { it.owner == Side.WATCH && it.id !in deleted }
         .flatMap { session ->
             val known = phoneSessions[session.id]
             if (known != null && known.rev >= session.rev) emptyList()
-            else session.logs.filter { log ->
-                log.skip == "Боль" && known?.logs?.none { it.id == log.id } != false
+            else session.preferences.filter { edit ->
+                known?.preferences?.none { it.id == edit.id } != false
             }
         }
-    val blocked = pain.map { it.exercise.id.removePrefix("warm_").removePrefix("cool_") }
-        .filter { it in replica.profile.blocked }
-    val banned = pain.map { it.exercise.move }.filter { it in replica.profile.banned }
     return phone.copy(
-        profile = phone.profile.copy(blocked = phone.profile.blocked + blocked, banned = phone.profile.banned + banned),
+        profile = edits.fold(phone.profile) { profile, edit -> edit.applyTo(profile) },
         revision = local.revision,
         history = history.values.sortedWith(compareBy({ it.started }, { it.id })),
         effects = (local.effects + incoming.effects).distinctBy { it.key }

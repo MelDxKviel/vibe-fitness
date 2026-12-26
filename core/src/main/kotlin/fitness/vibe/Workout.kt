@@ -50,14 +50,15 @@ fun reduce(s: State, action: Action, side: Side, now: Long): State {
         if (other.id in a.excluded || !Coach.allowed(s.profile, other)) return s
         val plan = Coach.replace(s, other, now)
         if (plan.getOrNull(a.logs.size)?.exercise?.id != other.id) return s
-        val p = s.profile
-        val profile = when (action.option) {
-            "favorite" -> p.copy(favorites = p.favorites - e.id + other.id)
-            "block" -> p.copy(blocked = p.blocked + e.id)
-            else -> p
+        val edit = when (action.option) {
+            "favorite" -> PreferenceEdit(action.id, e.id, favorite = other.id)
+            "block" -> PreferenceEdit(action.id, e.id)
+            else -> null
         }
+        val profile = edit?.applyTo(s.profile) ?: s.profile
         val excluded = if (action.option in listOf("session", "block")) a.excluded + e.id else a.excluded
-        return save(s.copy(profile = profile), a.copy(plan = plan, excluded = excluded))
+        return save(s.copy(profile = profile), a.copy(plan = plan, excluded = excluded,
+            preferences = a.preferences + listOfNotNull(edit)))
     }
     val pain = action.kind == Kind.PAIN
     val skip = when (action.kind) {
@@ -75,8 +76,8 @@ fun reduce(s: State, action: Action, side: Side, now: Long): State {
     val raw = a.copy(logs = a.logs + log, restUntil = 0)
     if (pain || action.kind == Kind.SKIP_EXERCISE) {
         val blockedId = e.id.removePrefix("warm_").removePrefix("cool_")
-        val base = if (pain) s.copy(profile = s.profile.copy(blocked = s.profile.blocked + blockedId,
-            banned = s.profile.banned + e.move)) else s
+        val edit = if (pain) PreferenceEdit(action.id, blockedId, banned = e.move) else null
+        val base = if (edit != null) s.copy(profile = edit.applyTo(s.profile)) else s
         // Keep skipped slots in the denominator. A skip must never complete a quest.
         val removed = a.plan.drop(raw.logs.size).filter {
             if (pain) it.exercise.move == e.move || it.exercise.muscle == e.muscle
@@ -84,7 +85,8 @@ fun reduce(s: State, action: Action, side: Side, now: Long): State {
         }
         val remaining = a.plan.drop(raw.logs.size) - removed.toSet()
         val reordered = a.plan.take(raw.logs.size) + removed + remaining
-        val next = raw.copy(plan = reordered, logs = raw.logs + removed.map { Log(it, now, 0, 0.0, skip = skip) },
+        val next = raw.copy(plan = reordered, preferences = a.preferences + listOfNotNull(edit),
+            logs = raw.logs + removed.map { Log(it, now, 0, 0.0, skip = skip) },
             excluded = a.excluded + blockedId)
         if (pain && remaining.none { it.phase == Phase.WORK }) return finish(base, next, "Боль")
         return save(base, next, if (pain) "Боль" else "")

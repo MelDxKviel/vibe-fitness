@@ -58,10 +58,15 @@ class MergeTest {
         val e = Exercise("push", "Жим", Move.PRESS, Muscle.CHEST, Gear.BODY, "")
         val log = Log(Slot(e, 8), 3, skip = "Боль")
         val profile = Profile(blocked = setOf(e.id), banned = setOf(e.move))
-        val remote = State(profile, active = watch.copy(logs = listOf(log), rev = 2))
+        val edits = listOf(PreferenceEdit(log.id, e.id, banned = e.move),
+            PreferenceEdit(uid(), "old", favorite = "new"), PreferenceEdit(uid(), "blocked"))
+        val remote = State(profile, active = watch.copy(logs = listOf(log), rev = 2, preferences = edits))
         val merged = mergeReplica(phone, remote, Side.PHONE, 0)
         assertTrue(e.move in merged.profile.banned)
         assertTrue(e.id in merged.profile.blocked)
+        assertTrue("new" in merged.profile.favorites)
+        assertTrue("blocked" in merged.profile.blocked)
+        assertEquals(merged, mergeReplica(merged, remote, Side.PHONE, 0))
         val cleared = merged.copy(profile = phone.profile)
         assertEquals(cleared, mergeReplica(cleared, remote, Side.PHONE, 0))
     }
