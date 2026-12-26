@@ -34,23 +34,29 @@ class WatchFlowTest {
         return ui.onNodeWithText(text)
     }
     private fun tap(text: String) = find(text).performScrollTo().performClick()
-    @Test fun offline() {
-        val store = Store.get(ui.activity)
-        find("Подключить")
-        assertEquals(Side.WATCH, store.side)
-        store.update { State(profile = Profile(name = "Алекс"), epoch = uid()) }
-        tap("Начать")
-        find("Разминка")
-        tap("Готово")
-        find("Сложность")
+    private fun capture(fileName: String) {
         ui.waitForIdle()
         ui.runOnIdle {
             val root = ui.activity.window.decorView
             val bitmap = Bitmap.createBitmap(root.width,root.height,Bitmap.Config.ARGB_8888)
             root.draw(Canvas(bitmap))
             val folder = File("build/screens").apply { mkdirs() }
-            File(folder,"watch.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }
+            File(folder,fileName).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }
         }
+    }
+
+    @Test fun offline() {
+        val store = Store.get(ui.activity)
+        find("Подключить")
+        assertEquals(Side.WATCH, store.side)
+        store.update { State(profile = Profile(name = "Алекс"), epoch = uid()) }
+        find("Начать").assertIsDisplayed()
+        capture("watch-home.png")
+        tap("Начать")
+        find("Разминка")
+        tap("Готово")
+        find("Сложность")
+        capture("watch.png")
         tap("Готово")
         find("Отдых")
         assertEquals(Side.WATCH,store.state.value?.active?.owner)
@@ -58,6 +64,14 @@ class WatchFlowTest {
         find("Завершить занятие и сохранить результат?")
         tap("Завершить")
         find("Занятие завершено")
-        assertTrue(store.state.value!!.history.single().earnedXp > 0)
+        val saved = store.state.value!!.history.single()
+        assertTrue(saved.earnedXp > 0)
+        assertEquals(Side.WATCH, saved.owner)
+        assertNull(store.state.value?.active)
+        find("+${saved.earnedXp} XP").assertIsDisplayed()
+        capture("watch-reward.png")
+        tap("Готово")
+        find("Начать")
+        assertEquals(1, store.state.value!!.history.size)
     }
 }

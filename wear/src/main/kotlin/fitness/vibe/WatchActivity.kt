@@ -11,6 +11,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
@@ -18,6 +20,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -38,6 +43,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -46,6 +52,8 @@ private val Pink = Color(0xFFFF78A3)
 private val Dusk = Color(0xFF2E2542)
 private val Ink = Color(0xFF130F22)
 private val Muted = Color(0xFFCABDDC)
+private val Motion = compositionLocalOf { true }
+private val Gold = Color(0xFFFFCC80)
 
 private enum class Emblem { CROWN, HEART, CUP, BOLT }
 
@@ -101,11 +109,14 @@ class WatchActivity : ComponentActivity() {
                 val data by store.state.collectAsStateWithLifecycle()
                 val error by store.error.collectAsStateWithLifecycle()
                 val pending by store.pending.collectAsStateWithLifecycle()
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                    listOf(Color(0xFF361934), Color(0xFF130D21), Color.Black)
+                Box(Modifier.fillMaxSize().clip(CircleShape).background(Brush.verticalGradient(
+                    listOf(if (data?.active == null) Color(0xFF110F20) else Color(0xFF431E47),
+                        Color(0xFF130D21), Color.Black)
                 )), contentAlignment = Alignment.Center) {
                     if (data == null) Label(error ?: "Vibe Fitness", 15, Pink)
-                    else WatchScreen(data!!, store, pending, error)
+                    else CompositionLocalProvider(Motion provides data!!.settings.motion) {
+                        WatchScreen(data!!, store, pending, error)
+                    }
                 }
             }
         }
@@ -125,33 +136,39 @@ class WatchActivity : ComponentActivity() {
 @Composable private fun Touch(
     title: String, color: Color = Dusk, modifier: Modifier = Modifier.fillMaxWidth(), click: () -> Unit
 ) {
-    val background = if (color == Pink) Brush.horizontalGradient(listOf(Color(0xFFFFA06F), Pink))
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale = if (Motion.current && pressed) .965f else 1f
+    val glow = if (color == Dusk) Color.Black else color
+    val background = if (color == Pink) Brush.horizontalGradient(listOf(Color(0xFFFFB473),Color(0xFFFF8968),Color(0xFFFF7690)))
         else Brush.horizontalGradient(listOf(color, color))
-    Box(modifier.heightIn(min = 48.dp).shadow(5.dp, CircleShape).clip(CircleShape)
+    Box(modifier.heightIn(min = 48.dp).graphicsLayer { scaleX = scale; scaleY = scale }
+        .shadow(8.dp, CircleShape, ambientColor = glow, spotColor = glow).clip(CircleShape)
         .background(background)
         .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = .15f), Color.Transparent, Color.Black.copy(alpha = .08f))))
         .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = .32f), Color.White.copy(alpha = .04f))), CircleShape)
-        .clickable(onClick = click)
+        .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = click)
         .padding(horizontal = 7.dp, vertical = 5.dp), contentAlignment = Alignment.Center) {
         Label(title, 14, if (color == Dusk) Color.White else Ink, true)
     }
 }
 
 @Composable private fun ScrollBody(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 15.dp, vertical = 24.dp),
+    val scroll = rememberScrollState()
+    val bottom = LocalConfiguration.current.screenHeightDp.dp * .42f
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 15.dp)
+        .padding(top = 24.dp, bottom = bottom),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically), content = content)
 }
 
 @Composable private fun WatchScreen(s: State, store: Store, pending: Boolean, error: String?) {
-    val view = LocalView.current
     val active = s.active
     var sessionId by rememberSaveable { mutableStateOf(active?.id) }
     var reward by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(active?.id) {
         if (active == null && sessionId != null && s.history.any { it.id == sessionId }) {
             reward = sessionId
-            if (s.settings.vibration) view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         }
         sessionId = active?.id
     }
@@ -178,23 +195,68 @@ class WatchActivity : ComponentActivity() {
     }
 }
 
+@Composable private fun FeatureBody(
+    reveal: Float = 1f, skip: (() -> Unit)? = null, scroll: ScrollState = rememberScrollState(),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val compact = LocalConfiguration.current.screenHeightDp < 200
+    val bottom = LocalConfiguration.current.screenHeightDp.dp * .44f
+    Column(Modifier.fillMaxSize().drawWithContent {
+        drawContent()
+        if (scroll.canScrollForward) drawRect(Brush.verticalGradient(
+            .87f to Color.Transparent, .92f to Color.Black
+        ))
+    }.verticalScroll(scroll)) {
+        val art = Modifier.fillMaxWidth().height(if (compact) 48.dp else 62.dp)
+        Horizon(if (skip == null) art else art.clickable(onClick = skip), reveal, skip != null)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = bottom),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp), content = content)
+    }
+}
+
 @Composable private fun Reward(s: State, result: Session, close: () -> Unit) {
-    val stats = remember(s) { Progress.stats(s, System.currentTimeMillis()) }
+    val stats = remember(s) { Progress.stats(s, result.ended) }
     val previous = remember(s) { Progress.stats(s.copy(history = s.history - result), result.started) }
+    val known = previous.badges.filter { it.unlocked }.map { it.title }
+    val badges = stats.badges.filter { it.unlocked && it.title !in known }
+    val promoted = stats.level > previous.level
+    val view = LocalView.current
     val progress = remember(result.id) { Animatable(if (s.settings.motion) 0f else 1f) }
-    LaunchedEffect(result.id) { if (s.settings.motion) progress.animateTo(1f, tween(650)) }
-    ScrollBody {
-        SymbolArt(Emblem.CUP, 28)
+    var skip by remember(result.id) { mutableStateOf(false) }
+    LaunchedEffect(result.id) {
+        if (s.settings.vibration) {
+            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            if (promoted || badges.isNotEmpty()) {
+                delay(160)
+                if (!skip) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+        }
+    }
+    LaunchedEffect(result.id, skip, s.settings.motion) {
+        if (skip || !s.settings.motion) progress.snapTo(1f) else progress.animateTo(1f, tween(820))
+    }
+    val reveal = progress.value
+    FeatureBody(reveal, { skip = true }) {
         Label("Занятие завершено", 12, Mint, true)
-        Label("+${(result.earnedXp * progress.value).roundToInt()} XP", 28, Color.White, true)
-        Label("Уровень ${stats.level} · ${clock(result.duration(result.ended))}", 12, Muted)
-        Touch("Готово", Pink, click = close)
-        val known = previous.badges.filter { it.unlocked }.map { it.title }
-        for (badge in stats.badges.filter { it.unlocked && it.title !in known }) {
-            Label(badge.title, 15, Mint, true)
+        Row(Modifier.clickable { skip = true }.graphicsLayer {
+            scaleX = .85f + reveal * .15f; scaleY = scaleX
+        }) { Label("+${(result.earnedXp * reveal).roundToInt()} XP", 26, Color.White, true) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            SymbolArt(if (promoted) Emblem.CROWN else Emblem.CUP, 18)
+            Label(when {
+                promoted -> "Уровень ${previous.level} → ${stats.level}"
+                badges.isNotEmpty() -> badges.first().title
+                else -> "Уровень ${stats.level}"
+            }, 13, Gold, true)
+        }
+        Touch("Готово", Pink, Modifier.fillMaxWidth(.77f), click = close)
+        Spacer(Modifier.height(9.dp))
+        for ((index, badge) in badges.withIndex()) {
+            if (promoted || index > 0) Label("★  ${badge.title}", 15, Gold, true)
             Label(badge.detail, 12, Muted)
         }
-        Label("Рабочих подходов · ${result.work.size}", 12, Muted)
+        Label("${clock(result.duration(result.ended))}  ·  ${result.work.size} подх.", 12, Muted)
         for (muscle in result.work.map { it.exercise.muscle }.distinct()) {
             Label(muscle.title, 14, Mint, true)
             Label(Coach.recovery(s, muscle, System.currentTimeMillis()).second, 12, Muted)
@@ -211,20 +273,40 @@ class WatchActivity : ComponentActivity() {
         }
     }
     val stats = remember(s, now) { Progress.stats(s, now) }
-    val canStart = remember(s, now) { !s.away && Coach.plan(s, now).any { it.phase == Phase.WORK } }
-    ScrollBody {
+    val brief = remember(s, now) { coachBrief(s, now) }
+    val path = remember(s, now) { journey(s, now) }
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val motion = Motion.current
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var headingY by remember { mutableIntStateOf(0) }
+    FeatureBody(scroll = scroll) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SymbolArt(Emblem.CROWN, 30)
-            Label("${stats.level}", 32, Color.White, true)
-            Label("УР.", 11, Pink, true)
+            Label("УР.", 11, Gold, true)
+            Label("${stats.level}", 25, Color.White, true)
+            Label(if (stats.level == 100) "Легенда" else "${stats.within} / ${stats.need} XP", 12, Mint)
         }
-        Box(Modifier.fillMaxWidth(.7f).height(5.dp).clip(CircleShape).background(Dusk)) {
+        Box(Modifier.fillMaxWidth(.78f).height(4.dp).clip(CircleShape).background(Dusk)) {
             val pct = if (stats.level == 100) 1f else stats.within.toFloat() / stats.need.coerceAtLeast(1)
             Box(Modifier.fillMaxWidth(pct.coerceIn(0f, 1f)).fillMaxHeight().background(Mint))
         }
-        Label(if (stats.level == 100) "Легенда" else "${stats.within} / ${stats.need} XP", 12, Mint)
-        if (canStart) Touch("Начать", Pink) { store.dispatch(Action(Kind.START)) }
-        else Label(if (s.away) "На паузе · вернись в приложении" else "План недоступен. Проверь ограничения на телефоне.", 13, Pink)
+        if (brief.canTrain && !s.away) Touch("Начать", Pink) { store.dispatch(Action(Kind.START)) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Label("Неделя  ${path.weekDays}/${path.weekGoal}", 12, Color.White, true)
+            repeat(path.weekGoal.coerceIn(0, 7)) { day ->
+                Box(Modifier.size(7.dp).clip(CircleShape).background(if (day < path.weekDays) Mint else Color(0xFF62536F)))
+            }
+        }
+        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .onGloballyPositioned { headingY = it.positionInRoot().y.roundToInt() }
+            .clickable {
+                expanded = !expanded
+                val target = if (expanded) (scroll.value + headingY - scroll.viewportSize / 6).coerceAtLeast(0) else 0
+                scope.launch { if (motion) scroll.animateScrollTo(target) else scroll.scrollTo(target) }
+            }.padding(top = 2.dp), contentAlignment = Alignment.TopCenter) {
+            Label(brief.title + if (expanded) "  −" else "  +", 13, Mint, true)
+        }
+        if (expanded) Label(brief.message, 12, Muted)
         for (card in stats.cards) {
             Spacer(Modifier.height(6.dp))
             SymbolArt(if (card.active) Emblem.BOLT else Emblem.HEART)
